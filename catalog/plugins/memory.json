@@ -8,7 +8,7 @@
     "url": "https://github.com/myWsq"
   },
   "homepage": "https://github.com/myWsq/plugins",
-  "repository": "https://github.com/myWsq/plugins",
+  "repository": "https://github.com/myWsq/plugins-builder",
   "license": "MIT",
   "keywords": ["memory", "markdown", "recall", "git"],
   "category": "development"
