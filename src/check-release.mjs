@@ -107,31 +107,32 @@ async function resolvePluginRoot(root, name, source) {
   return pluginRoot;
 }
 
-// Older snapshots predate fx. Check the candidate only: a separate fx copy
-// must be entirely derivable from the version-gated upstream payload.
-async function checkFxMod(root, pluginRoot, manifest, digest) {
-  if (!(await exists(join(pluginRoot, "skills")))) return;
+// Namespaced mods have their own versioned payload. External copies must still
+// match upstream byte-for-byte apart from the derived manifest.
+async function inspectFxMod(root, manifest, digest, namespaced) {
   const { name, version, description } = manifest;
-  let modRoot = pluginRoot;
-  if (!(await exists(join(pluginRoot, "mod.json")))) {
-    const fx = join(root, "fx");
-    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) || !(await exists(fx)) || !(await lstat(fx)).isDirectory()) {
-      throw new Error(`Missing fx mod for ${name}`);
-    }
-    modRoot = await resolvePluginRoot(root, name, `fx/${name}`);
-    if (await digestTree(modRoot, { omitModManifest: true }) !== digest) {
-      throw new Error(`Separate fx payload differs from upstream bundle for ${name}`);
-    }
+  const fx = join(root, "fx");
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) || !(await exists(fx)) || !(await lstat(fx)).isDirectory()) {
+    throw new Error(`Missing fx mod for ${name}`);
+  }
+  const modRoot = await resolvePluginRoot(root, name, `fx/${name}`);
+  const modDigest = await digestTree(modRoot, { omitModManifest: !namespaced });
+  if (!namespaced && modDigest !== digest) {
+    throw new Error(`Separate fx payload differs from upstream bundle for ${name}`);
   }
   const mod = await readJson(join(modRoot, "mod.json"));
   if (stableJson(mod) !== stableJson({ name, version, description })) {
     throw new Error(`fx mod.json disagrees with plugin manifest for ${name}`);
   }
+  return namespaced ? modDigest : "";
 }
 
 async function inspectMarketplace(root, { checkFx = false } = {}) {
   const marketplace = await readJson(join(root, ".claude-plugin", "marketplace.json"));
   const entries = indexEntries(marketplace.plugins, "Claude marketplace");
+  // Older snapshots stored local mods inside the already-hashed Claude bundle.
+  const info = join(root, "BUILD_INFO.json");
+  const namespaced = new Set((await exists(info)) ? (await readJson(info)).namespacedMods : []);
 
   const plugins = new Map();
   for (const [name, entry] of entries) {
@@ -148,11 +149,13 @@ async function inspectMarketplace(root, { checkFx = false } = {}) {
     }
 
     const digest = await digestTree(pluginRoot);
-    if (checkFx) await checkFxMod(root, pluginRoot, manifest, digest);
+    const fxDigest = namespaced.has(name) || (checkFx && await exists(join(pluginRoot, "skills")))
+      ? await inspectFxMod(root, manifest, digest, namespaced.has(name)) : "";
     const fingerprint = createHash("sha256")
       .update(stableJson(entry))
       .update("\0")
       .update(digest)
+      .update(fxDigest)
       .digest("hex");
     plugins.set(name, { version: entry.version, fingerprint });
   }

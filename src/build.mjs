@@ -170,6 +170,51 @@ async function renderSkillTree(sourceRoot, destinationRoot, fragments) {
   await visit(destinationRoot);
 }
 
+// Derive fx names from the local skill directories, not arbitrary colon-separated
+// text. Only known skill references in rendered Markdown are rewritten.
+async function fxSkillNames(projectRoot, localNames) {
+  const names = new Map();
+  const used = new Set();
+  for (const plugin of localNames) {
+    const skills = join(projectRoot, "plugins", plugin, "skills");
+    for (const entry of await readdir(skills, { withFileTypes: true })) {
+      if (!entry.isDirectory() || !(await pathExists(join(skills, entry.name, "SKILL.md")))) continue;
+      const name = `${plugin}-${entry.name}`;
+      invariant(NAME_PATTERN.test(entry.name), `Invalid skill directory: ${plugin}/${entry.name}`);
+      invariant(!used.has(name), `Duplicate fx skill name: ${name}`);
+      used.add(name);
+      names.set(`${plugin}:${entry.name}`, name);
+    }
+  }
+  return names;
+}
+
+async function writeFxSkills(source, destination, plugin, names) {
+  await mkdir(destination, { recursive: true });
+  for (const entry of await readdir(source, { withFileTypes: true })) {
+    const name = names.get(`${plugin}:${entry.name}`);
+    const target = join(destination, name ?? entry.name);
+    await cp(join(source, entry.name), target, { recursive: true, force: false, errorOnExist: true });
+    if (!name) continue;
+    for (const file of await readdir(target, { recursive: true, withFileTypes: true })) {
+      if (!file.isFile() || !file.name.toLowerCase().endsWith(".md")) continue;
+      const path = join(file.parentPath, file.name);
+      const original = await readFile(path, "utf8");
+      let text = original;
+      if (path === join(target, "SKILL.md")) {
+        const header = /^---\r?\n([\s\S]*?)^---[ \t]*\r?$/m.exec(text);
+        const field = /^name:[ \t]*(["']?)([a-z0-9-]+)\1[ \t]*$/m;
+        invariant(header?.index === 0 && field.exec(header[1])?.[2] === entry.name,
+          `Skill frontmatter name must match ${plugin}/${entry.name}`);
+        text = header[0].replace(field, `name: ${name}`) + text.slice(header[0].length);
+      }
+      text = text.replace(/(?<![\w:/-])(\/?)([a-z0-9-]+:[a-z0-9-]+)(?![\w-])/g,
+        (match, slash, key) => names.has(key) ? (slash ? "$" : "") + names.get(key) : match);
+      if (text !== original) await writeFile(path, text);
+    }
+  }
+}
+
 // fx 0.0.20 rejects unknown keys, oversized fields and non-printable descriptions.
 function fxManifest({ name, version, description }) {
   invariant(name.length <= 64, `fx mod name exceeds 64 bytes: ${name}`);
@@ -280,6 +325,8 @@ export async function build({
 
     await mkdir(temporaryRoot, { recursive: true });
     const entries = [];
+    const namespacedMods = catalog.plugins.filter((name) => !externalRoots.has(name));
+    const skillNames = await fxSkillNames(projectRoot, namespacedMods);
 
     for (const plugin of plugins) {
       const sourceRoot = join(projectRoot, "plugins", plugin.name);
@@ -297,17 +344,19 @@ export async function build({
         }
       } else {
         const skillFragments = await loadSkillFragments(sourceRoot);
-
-        await mkdir(join(bundleRoot, ".claude-plugin"), { recursive: true });
+        const fxRoot = join(temporaryRoot, "fx", plugin.name);
         await renderSkillTree(join(sourceRoot, "skills"), join(bundleRoot, "skills"), skillFragments);
-        for (const component of ["hooks", "agents"]) {
-          if (await pathExists(join(sourceRoot, component))) {
-            await cp(join(sourceRoot, component), join(bundleRoot, component), { recursive: true });
+        await writeFxSkills(join(bundleRoot, "skills"), join(fxRoot, "skills"), plugin.name, skillNames);
+        for (const root of [bundleRoot, fxRoot]) {
+          for (const component of ["hooks", "agents"]) {
+            if (await pathExists(join(sourceRoot, component))) {
+              await cp(join(sourceRoot, component), join(root, component), { recursive: true });
+            }
           }
+          await cp(join(projectRoot, "LICENSE"), join(root, "LICENSE"));
         }
-        await cp(join(projectRoot, "LICENSE"), join(bundleRoot, "LICENSE"));
         await writeJson(join(bundleRoot, ".claude-plugin", "plugin.json"), pluginManifest(plugin));
-        await writeJson(join(bundleRoot, "mod.json"), fxManifest(plugin));
+        await writeJson(join(fxRoot, "mod.json"), fxManifest(plugin));
       }
       entries.push({
         name: plugin.name,
@@ -331,9 +380,12 @@ export async function build({
     await cp(docsRoot, join(temporaryRoot, "docs"), { recursive: true });
     await cp(join(projectRoot, "LICENSE"), join(temporaryRoot, "LICENSE"));
     await cp(marketReadme, join(temporaryRoot, "README.md"));
+    await cp(new URL("../install-fx.sh", import.meta.url), join(temporaryRoot, "install-fx.sh"));
+    await cp(new URL("./install-fx.mjs", import.meta.url), join(temporaryRoot, "install-fx.mjs"));
     await writeJson(join(temporaryRoot, "BUILD_INFO.json"), {
       schemaVersion: 1,
       builderVersion: packageJson.version,
+      namespacedMods,
       sourceRevision
     });
     await writeJson(join(temporaryRoot, ".removed-plugins.json"), removedPlugins);

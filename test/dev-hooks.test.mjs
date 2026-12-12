@@ -108,8 +108,8 @@ test("fx hook commands resolve the installed mod, not the current directory", as
   });
   for (const [event, fields] of [
     ["SessionStart", { source: "startup" }],
-    ["UserPromptSubmit", { prompt: "$explore" }],
-    ["PreToolUse", { tool_name: "toolbox", tool_input: { open: "write-plan" } }]
+    ["UserPromptSubmit", { prompt: "$dev-explore" }],
+    ["PreToolUse", { tool_name: "toolbox", tool_input: { open: "dev-write-plan" } }]
   ]) {
     assert.match(context(JSON.parse(invoke(event, fields)), event), /<dev-workspace/);
   }
@@ -127,12 +127,12 @@ test("fx refreshes workspace facts for explicit and toolbox skill opens only", a
   assert.doesNotMatch(start, /dev-orchestrator/);
   const prompt = (text) => run("UserPromptSubmit", { prompt: text });
   const open = (tool_input) => run("PreToolUse", { tool_name: "toolbox", tool_input });
-  assert.match(context(await prompt("$explore a feature"), "UserPromptSubmit"), /at="dev:explore"[\s\S]*pending: 1/);
-  assert.match(context(await open({ open: "write-plan" }), "PreToolUse"), /at="dev:write-plan"/);
-  assert.match(context(await open({ open: "skill:abcdef1234567890:2/execute-plan", kind: "skill" }), "PreToolUse"), /at="dev:execute-plan"/);
-  for (const text of ["Don't use $execute-plan", "$explore-other", "$commit"]) assert.deepEqual(await prompt(text), {});
-  for (const tool of [{ open: "explore", kind: "mcp_server" }, { open: "explore", resource: "a.md" },
-    { open: "unrelated" }, { run: "execute-plan" }]) assert.deepEqual(await open(tool), {});
+  assert.match(context(await prompt("$dev-explore a feature"), "UserPromptSubmit"), /at="dev-explore"[\s\S]*pending: 1/);
+  assert.match(context(await open({ open: "dev-write-plan" }), "PreToolUse"), /at="dev-write-plan"/);
+  assert.match(context(await open({ open: "skill:abcdef1234567890:2/dev-execute-plan", kind: "skill" }), "PreToolUse"), /at="dev-execute-plan"/);
+  for (const text of ["$explore", "Don't use $dev-execute-plan", "$dev-explore-other", "$commit"]) assert.deepEqual(await prompt(text), {});
+  for (const tool of [{ open: "explore" }, { open: "dev-explore", kind: "mcp_server" }, { open: "dev-explore", resource: "a.md" },
+    { open: "unrelated" }, { run: "dev-execute-plan" }]) assert.deepEqual(await open(tool), {});
 });
 
 test("fx skill names and resume cannot authorize publishing from a linked worktree", async (t) => {
@@ -142,8 +142,8 @@ test("fx skill names and resume cannot authorize publishing from a linked worktr
   await repo.git("worktree", "add", "-b", "topic", cwd);
   for (const event of [
     { hook_event_name: "SessionStart", source: "resume" },
-    { hook_event_name: "UserPromptSubmit", prompt: "$execute-plan" },
-    { hook_event_name: "PreToolUse", tool_name: "toolbox", tool_input: { open: "execute-plan" } }
+    { hook_event_name: "UserPromptSubmit", prompt: "$dev-execute-plan" },
+    { hook_event_name: "PreToolUse", tool_name: "toolbox", tool_input: { open: "dev-execute-plan" } }
   ]) {
     const text = context(await f.run({ ...event, cwd, fx_surface: "ask" }), event.hook_event_name);
     assert.match(text, /kind: linked/);

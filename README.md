@@ -15,6 +15,11 @@ npm run verify
 
 - `npm run build` rebuilds `dist/` from scratch.
 - `npm run verify` runs tests and a real catalog build.
+- `sh install-fx.sh` installs or updates the **published** marketplace, not local changes. The
+  release also ships this [remote installer](docs/fx.md) at its root.
+- `npm run install:fx` builds and installs all mods from `dist/fx/` and registers the dev hooks.
+  For a subset, use `npm run install:fx -- --no-hooks dev git`. The standalone installer is also
+  shipped at the marketplace root; it never grants hook trust.
 
 Publishing to the sibling `plugins` repository happens only in the release workflow. There is no
 local sync path: to try a change before releasing, install the plugin from `dist/` directly.
@@ -34,10 +39,11 @@ test/                     Determinism and safety tests
 dist/                     Generated marketplace tree
 ```
 
-Local bundles at `dist/plugins/<name>/` share one skills tree between Claude Code
-(`.claude-plugin/plugin.json`) and experimental fx mods (`mod.json`). The Claude marketplace
-index remains at `dist/.claude-plugin/marketplace.json`. External bundles stay byte-for-byte
-upstream; when they have skills, `dist/fx/<name>/` contains the same files plus `mod.json`.
+Claude Code bundles live at `dist/plugins/<name>/` and experimental fx mods at
+`dist/fx/<name>/`. The Claude marketplace index remains at `dist/.claude-plugin/marketplace.json`.
+The builder derives local fx skill names from the plugin and skill directories. `BUILD_INFO.json`
+lists these `namespacedMods` so the release gate fingerprints both install trees. External
+bundles stay byte-for-byte upstream; when they have skills, the fx copy adds only `mod.json`.
 See [fx installation and hooks](docs/fx.md). `MARKET_README.md` and `docs/` are copied verbatim
 to the generated marketplace root. They are not duplicated inside installable plugin bundles.
 
@@ -88,5 +94,6 @@ GitHub App configuration, update procedure and validation boundaries.
 Plugin skills use Claude Code's `/plugin-name:skill-name` namespace. Keep the skill directory and
 frontmatter `name` free of a redundant plugin prefix: `dev/skills/explore/` declares `name: explore`
 and is invoked as `/dev:explore`. Use qualified names when referring to skills across instructions.
-Existing prefixed skill names have been replaced; update any saved prompts or project references
-(for example `/dev:dev-explore` becomes `/dev:explore`). There are no duplicate compatibility skills.
+The fx copy uses `dev-explore` for both the directory and frontmatter `name`, invoked as
+`$dev-explore`. The compiler rewrites qualified references to known local skills in the expanded
+Markdown, including references in supporting files. There are no short-name aliases on fx.

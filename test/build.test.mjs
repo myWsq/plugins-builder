@@ -117,13 +117,12 @@ async function bumpPluginVersion(root, name, version) {
     marketplace.plugins.find((entry) => entry.name === name).version = version;
   });
   const pluginRoot = join(root, "plugins", name);
-  const modRoot = (await readdir(pluginRoot)).includes("mod.json") ? pluginRoot : join(root, "fx", name);
-  for (const path of new Set([
-    join(pluginRoot, ".claude-plugin", "plugin.json"),
-    join(modRoot, ".claude-plugin", "plugin.json"),
-    join(modRoot, "mod.json")
-  ])) {
-    await updateJson(path, (manifest) => { manifest.version = version; });
+  const modRoot = join(root, "fx", name);
+  const setVersion = (manifest) => { manifest.version = version; };
+  await updateJson(join(pluginRoot, ".claude-plugin", "plugin.json"), setVersion);
+  await updateJson(join(modRoot, "mod.json"), setVersion);
+  if ((await readdir(modRoot)).includes(".claude-plugin")) {
+    await updateJson(join(modRoot, ".claude-plugin", "plugin.json"), setVersion);
   }
 }
 
@@ -137,6 +136,8 @@ test("build emits a deterministic Claude Code marketplace", async (t) => {
   await build({ outDir: second, sourceRevision: "test-revision" });
 
   assert.deepEqual(await snapshotTree(first), await snapshotTree(second));
+  assert.deepEqual(await readFile(join(first, "install-fx.sh")), await readFile(join(defaultProjectRoot, "install-fx.sh")));
+  assert.deepEqual(await readFile(join(first, "install-fx.mjs")), await readFile(join(defaultProjectRoot, "src/install-fx.mjs")));
   const marketplace = JSON.parse(
     await readFile(join(first, ".claude-plugin", "marketplace.json"), "utf8")
   );
@@ -151,8 +152,8 @@ test("build emits a deterministic Claude Code marketplace", async (t) => {
   for (const entry of marketplace.plugins) {
     assert.match(entry.source, /^\.\/plugins\/[a-z0-9-]+$/, `${entry.name} source`);
     const { name, version, description } = entry;
-    const descriptor = JSON.parse(await readFile(join(defaultProjectRoot, "catalog/plugins", `${name}.json`)));
-    const mod = join(first, descriptor.origin ? "fx" : "plugins", name, "mod.json");
+    await assert.rejects(lstat(join(first, "plugins", name, "mod.json")), { code: "ENOENT" });
+    const mod = join(first, "fx", name, "mod.json");
     assert.deepEqual(JSON.parse(await readFile(mod, "utf8")), { name, version, description });
     assert.deepEqual(
       Object.keys(entry),
@@ -204,6 +205,40 @@ test("build emits a deterministic Claude Code marketplace", async (t) => {
   ]) {
     await assert.rejects(lstat(join(first, retired)), { code: "ENOENT" }, retired);
   }
+});
+
+test("fx namespaces local skills and their references without changing Claude names", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "plugins-fx-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const projectRoot = await copyProjectFixture(root);
+  const outDir = join(root, "dist");
+  const names = ["dev", "git", "arch", "market"];
+  await updateJson(join(projectRoot, "catalog/marketplace.json"), (catalog) => { catalog.plugins = names; });
+  const fixture = join(projectRoot, "plugins/dev/skills/explore");
+  await writeFile(join(fixture, "sample.md"), "Use /git:pr and `arch:web`. Keep dev:unknown and dev:explore-extra.\n");
+  await writeFile(join(fixture, "raw.bin"), "dev:explore");
+  await build({ projectRoot, outDir });
+  for (const name of names) {
+    const claude = join(outDir, "plugins", name, "skills");
+    const fx = join(outDir, "fx", name, "skills");
+    const skills = await readdir(claude);
+    assert.deepEqual((await readdir(fx)).sort(), skills.map((skill) => `${name}-${skill}`).sort());
+    for (const skill of skills) {
+      const qualified = `${name}-${skill}`;
+      const md = await readFile(join(fx, qualified, "SKILL.md"), "utf8");
+      assert.match(md, new RegExp(`^name: ${qualified}$`, "m"));
+      assert.doesNotMatch(md, /<!-- include |\bdev:(explore|write-plan|execute-plan)\b|\barch:web\b|\bgit:pr\b/);
+      assert.match(await readFile(join(claude, skill, "SKILL.md"), "utf8"), new RegExp(`^name: ${skill}$`, "m"));
+    }
+  }
+  const dev = join(outDir, "fx/dev/skills");
+  assert.equal(await readFile(join(dev, "dev-explore/sample.md"), "utf8"),
+    "Use $git-pr and `arch-web`. Keep dev:unknown and dev:explore-extra.\n");
+  assert.equal(await readFile(join(dev, "dev-explore/raw.bin"), "utf8"), "dev:explore");
+  assert.match(await readFile(join(dev, "dev-execute-plan/references/delegation.md"), "utf8"), /`dev-execute-plan`/);
+  assert.match(await readFile(join(dev, "dev-explore/SKILL.md"), "utf8"), /`dev-write-plan`/);
+  await writeFile(join(fixture, "SKILL.md"), "---\nname: other\n---\n");
+  await assert.rejects(build({ projectRoot, outDir }), /frontmatter name must match dev\/explore/);
 });
 
 test("build emits the git plugin with fragment-expanded skills", async (t) => {
@@ -472,13 +507,18 @@ test("release gate requires a plugin version bump for payload changes", async (t
   await build({ outDir: nextDir, sourceRevision: "next" });
 
   await checkRelease({ currentDir, nextDir });
-  const mod = join(nextDir, "plugins", "dev", "mod.json");
+  const mod = join(nextDir, "fx", "dev", "mod.json");
   const original = await readFile(mod, "utf8");
   await updateJson(mod, (value) => { value.version = "999.0.0"; });
   await assert.rejects(checkRelease({ currentDir, nextDir }), /fx mod.json disagrees/);
   await writeFile(mod, `${original}\n`);
   await assert.rejects(checkRelease({ currentDir, nextDir }), /payload changed without a version bump/);
   await writeFile(mod, original);
+  const fxOnly = join(nextDir, "fx/dev/skills/dev-explore/SKILL.md");
+  const skill = await readFile(fxOnly, "utf8");
+  await writeFile(fxOnly, `${skill}\nAn fx-only change.\n`);
+  await assert.rejects(checkRelease({ currentDir, nextDir }), /payload changed without a version bump/);
+  await writeFile(fxOnly, skill);
   await writeFile(
     join(nextDir, "plugins", "dev", "skills", "release-change.txt"),
     "changed\n"
