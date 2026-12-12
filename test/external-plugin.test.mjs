@@ -54,6 +54,8 @@ test('external Git collection, native components, version gates and failure atom
   const manifest = {name: 'external', version: '1.0.0', description: 'External fixture', author: {name: 'Upstream'}};
   await json(join(plugin, '.claude-plugin/plugin.json'), manifest);
   await writeFile(join(plugin, 'LICENSE'), 'Upstream license\n');
+  await mkdir(join(plugin, 'skills/run'), {recursive: true});
+  await writeFile(join(plugin, 'skills/run/SKILL.md'), '---\nname: run\n---\nRun.\n');
   await writeFile(join(plugin, 'commands/run.md'), '# Command\n');
   await writeFile(join(plugin, 'agents/helper.md'), '# Agent\n');
   await writeFile(join(plugin, 'scripts/run.sh'), '#!/bin/sh\necho fixture\n');
@@ -82,6 +84,18 @@ test('external Git collection, native components, version gates and failure atom
   const next = join(root, 'next');
   await build({projectRoot: root, outDir: next});
   await checkRelease({currentDir: current, nextDir: next});
+  await assert.rejects(lstat(join(next, 'plugins/external/mod.json')), {code: 'ENOENT'});
+  const fx = join(next, 'fx/external');
+  assert.deepEqual(JSON.parse(await readFile(join(fx, 'mod.json'))), {
+    name: 'external', version: '1.0.0', description: 'External fixture'
+  });
+  assert.equal(await readFile(join(fx, 'scripts/run.sh'), 'utf8'), '#!/bin/sh\necho fixture\n');
+  // The previous release has no fx copy. Adding the exact derivative is safe without
+  // changing the version of the upstream plugin.
+  await rm(join(current, 'fx'), {recursive: true});
+  await checkRelease({currentDir: current, nextDir: next});
+  await writeFile(join(fx, 'scripts/run.sh'), 'different\n');
+  await assert.rejects(checkRelease({currentDir: current, nextDir: next}), /fx payload/);
   await writeFile(join(plugin, 'commands/run.md'), '# Changed command\n');
   const changed = await commit();
   // An upstream branch moving cannot change a pinned build.

@@ -34,8 +34,11 @@ test/                     Determinism and safety tests
 dist/                     Generated marketplace tree
 ```
 
-The compiler emits one Claude Code bundle per plugin at `dist/plugins/<name>/` and the marketplace
-index at `dist/.claude-plugin/marketplace.json`. `MARKET_README.md` and `docs/` are copied verbatim
+Local bundles at `dist/plugins/<name>/` share one skills tree between Claude Code
+(`.claude-plugin/plugin.json`) and experimental fx mods (`mod.json`). The Claude marketplace
+index remains at `dist/.claude-plugin/marketplace.json`. External bundles stay byte-for-byte
+upstream; when they have skills, `dist/fx/<name>/` contains the same files plus `mod.json`.
+See [fx installation and hooks](docs/fx.md). `MARKET_README.md` and `docs/` are copied verbatim
 to the generated marketplace root. They are not duplicated inside installable plugin bundles.
 
 ## Reusable skill content

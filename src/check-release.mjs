@@ -54,7 +54,7 @@ function indexEntries(entries, label) {
   return result;
 }
 
-async function digestTree(root) {
+async function digestTree(root, { omitModManifest = false } = {}) {
   const hash = createHash("sha256");
 
   async function visit(directory) {
@@ -69,6 +69,7 @@ async function digestTree(root) {
         hash.update(`directory\0${name}\0`);
         await visit(path);
       } else if (stat.isFile()) {
+        if (omitModManifest && name === "mod.json") continue;
         hash.update(`file\0${name}\0${stat.mode & 0o777}\0`);
         hash.update(await readFile(path));
         hash.update("\0");
@@ -106,7 +107,29 @@ async function resolvePluginRoot(root, name, source) {
   return pluginRoot;
 }
 
-async function inspectMarketplace(root) {
+// Older snapshots predate fx. Check the candidate only: a separate fx copy
+// must be entirely derivable from the version-gated upstream payload.
+async function checkFxMod(root, pluginRoot, manifest, digest) {
+  if (!(await exists(join(pluginRoot, "skills")))) return;
+  const { name, version, description } = manifest;
+  let modRoot = pluginRoot;
+  if (!(await exists(join(pluginRoot, "mod.json")))) {
+    const fx = join(root, "fx");
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) || !(await exists(fx)) || !(await lstat(fx)).isDirectory()) {
+      throw new Error(`Missing fx mod for ${name}`);
+    }
+    modRoot = await resolvePluginRoot(root, name, `fx/${name}`);
+    if (await digestTree(modRoot, { omitModManifest: true }) !== digest) {
+      throw new Error(`Separate fx payload differs from upstream bundle for ${name}`);
+    }
+  }
+  const mod = await readJson(join(modRoot, "mod.json"));
+  if (stableJson(mod) !== stableJson({ name, version, description })) {
+    throw new Error(`fx mod.json disagrees with plugin manifest for ${name}`);
+  }
+}
+
+async function inspectMarketplace(root, { checkFx = false } = {}) {
   const marketplace = await readJson(join(root, ".claude-plugin", "marketplace.json"));
   const entries = indexEntries(marketplace.plugins, "Claude marketplace");
 
@@ -124,10 +147,12 @@ async function inspectMarketplace(root) {
       throw new Error(`Invalid strict semver for ${name}: ${entry.version}`);
     }
 
+    const digest = await digestTree(pluginRoot);
+    if (checkFx) await checkFxMod(root, pluginRoot, manifest, digest);
     const fingerprint = createHash("sha256")
       .update(stableJson(entry))
       .update("\0")
-      .update(await digestTree(pluginRoot))
+      .update(digest)
       .digest("hex");
     plugins.set(name, { version: entry.version, fingerprint });
   }
@@ -169,7 +194,7 @@ export async function checkRelease({
   }
 
   const currentPlugins = await inspectMarketplace(currentDir);
-  const nextPlugins = await inspectMarketplace(nextDir);
+  const nextPlugins = await inspectMarketplace(nextDir, { checkFx: true });
   const removalManifest = join(nextDir, ".removed-plugins.json");
   const declaredRemovals = new Set(
     (await exists(removalManifest)) ? await readJson(removalManifest) : []

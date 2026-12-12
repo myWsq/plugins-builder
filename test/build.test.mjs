@@ -116,9 +116,15 @@ async function bumpPluginVersion(root, name, version) {
   await updateJson(join(root, ".claude-plugin", "marketplace.json"), (marketplace) => {
     marketplace.plugins.find((entry) => entry.name === name).version = version;
   });
-  await updateJson(join(root, "plugins", name, ".claude-plugin", "plugin.json"), (manifest) => {
-    manifest.version = version;
-  });
+  const pluginRoot = join(root, "plugins", name);
+  const modRoot = (await readdir(pluginRoot)).includes("mod.json") ? pluginRoot : join(root, "fx", name);
+  for (const path of new Set([
+    join(pluginRoot, ".claude-plugin", "plugin.json"),
+    join(modRoot, ".claude-plugin", "plugin.json"),
+    join(modRoot, "mod.json")
+  ])) {
+    await updateJson(path, (manifest) => { manifest.version = version; });
+  }
 }
 
 test("build emits a deterministic Claude Code marketplace", async (t) => {
@@ -144,6 +150,10 @@ test("build emits a deterministic Claude Code marketplace", async (t) => {
   assert.equal(marketplace.plugins[0].category, devDescriptor.category);
   for (const entry of marketplace.plugins) {
     assert.match(entry.source, /^\.\/plugins\/[a-z0-9-]+$/, `${entry.name} source`);
+    const { name, version, description } = entry;
+    const descriptor = JSON.parse(await readFile(join(defaultProjectRoot, "catalog/plugins", `${name}.json`)));
+    const mod = join(first, descriptor.origin ? "fx" : "plugins", name, "mod.json");
+    assert.deepEqual(JSON.parse(await readFile(mod, "utf8")), { name, version, description });
     assert.deepEqual(
       Object.keys(entry),
       ["name", "source", "version", "description", "author", "category", "homepage"],
@@ -285,6 +295,20 @@ test("build rejects a plugin hooks directory without valid hooks.json", async (t
   );
 });
 
+test("fx rejects oversized and non-printable manifest metadata before replacing dist", async (t) => {
+  const temporaryRoot = await mkdtemp(join(tmpdir(), "plugins-builder-fx-"));
+  t.after(() => rm(temporaryRoot, { recursive: true, force: true }));
+  const projectRoot = await copyProjectFixture(temporaryRoot);
+  await updateJson(join(projectRoot, "catalog/marketplace.json"), (catalog) => { catalog.plugins = ["dev"]; });
+  const descriptor = join(projectRoot, "catalog/plugins/dev.json");
+  for (const description of ["é".repeat(257), "one\ntwo", "one\u202etwo"]) {
+    await updateJson(descriptor, (value) => { value.description = description; });
+    await assert.rejects(build({ projectRoot }), /fx mod description/);
+  }
+  await updateJson(descriptor, (value) => { value.version = `1.0.0-${"a".repeat(59)}`; });
+  await assert.rejects(build({ projectRoot }), /fx mod version/);
+});
+
 test("build rejects retired target markers in skill Markdown and copies other files verbatim", async (t) => {
   const temporaryRoot = await mkdtemp(join(tmpdir(), "plugins-builder-retired-"));
   t.after(() => rm(temporaryRoot, { recursive: true, force: true }));
@@ -304,6 +328,7 @@ test("build rejects retired target markers in skill Markdown and copies other fi
   const reference = join(skillRoot, "references", "platform.md");
   for (const [name, text] of [
     ["opening block", marked],
+    ["fx block", "<!-- fx -->\n"],
     ["stray close", "Shared.\n<!-- /claude -->\n"],
     ["padded inline marker", "Shared <!--\tclaude -->\n"]
   ]) {
@@ -447,6 +472,13 @@ test("release gate requires a plugin version bump for payload changes", async (t
   await build({ outDir: nextDir, sourceRevision: "next" });
 
   await checkRelease({ currentDir, nextDir });
+  const mod = join(nextDir, "plugins", "dev", "mod.json");
+  const original = await readFile(mod, "utf8");
+  await updateJson(mod, (value) => { value.version = "999.0.0"; });
+  await assert.rejects(checkRelease({ currentDir, nextDir }), /fx mod.json disagrees/);
+  await writeFile(mod, `${original}\n`);
+  await assert.rejects(checkRelease({ currentDir, nextDir }), /payload changed without a version bump/);
+  await writeFile(mod, original);
   await writeFile(
     join(nextDir, "plugins", "dev", "skills", "release-change.txt"),
     "changed\n"

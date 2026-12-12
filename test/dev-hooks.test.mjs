@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { execFile, spawn } from "node:child_process";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { execFile, execFileSync, spawn } from "node:child_process";
+import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -93,6 +93,62 @@ test("unrelated hook events, tools, and Agent dispatches inject nothing", async 
   assert.deepEqual(await f.run({ hook_event_name: "Stop", cwd: repo.root }), {});
   assert.deepEqual(await runHook(null), {});
   assert.deepEqual(await runHook("SessionStart"), {});
+});
+
+test("fx hook commands resolve the installed mod, not the current directory", async (t) => {
+  const { root } = await fixture(t);
+  const home = join(root, "fx profile");
+  const installed = join(home, "mods/dev/hooks");
+  await cp(new URL("../plugins/dev/hooks/", import.meta.url), installed, { recursive: true });
+  const { hooks } = JSON.parse(await readFile(join(installed, "fx.json")));
+  assert.equal(hooks.PreToolUse[0].matcher, "toolbox");
+  const invoke = (event, fields) => execFileSync("/bin/sh", ["-c", hooks[event][0].hooks[0].command], {
+    cwd: root, env: { PATH: process.env.PATH, FX_HOME: home }, encoding: "utf8",
+    input: JSON.stringify({ fx_surface: "interactive", hook_event_name: event, cwd: root, ...fields })
+  });
+  for (const [event, fields] of [
+    ["SessionStart", { source: "startup" }],
+    ["UserPromptSubmit", { prompt: "$explore" }],
+    ["PreToolUse", { tool_name: "toolbox", tool_input: { open: "write-plan" } }]
+  ]) {
+    assert.match(context(JSON.parse(invoke(event, fields)), event), /<dev-workspace/);
+  }
+  await rm(installed, { recursive: true });
+  assert.equal(invoke("SessionStart", {}), "");
+});
+
+test("fx refreshes workspace facts for explicit and toolbox skill opens only", async (t) => {
+  const f = await fixture(t);
+  const repo = await gitRepo(t);
+  await writeFile(join(repo.root, "pending"), "change\n");
+  const run = (event, fields) => f.run({ fx_surface: "interactive", hook_event_name: event, cwd: repo.root, ...fields });
+  const start = context(await run("SessionStart", { model: "fable" }));
+  assert.match(start, /<dev-principles>/);
+  assert.doesNotMatch(start, /dev-orchestrator/);
+  const prompt = (text) => run("UserPromptSubmit", { prompt: text });
+  const open = (tool_input) => run("PreToolUse", { tool_name: "toolbox", tool_input });
+  assert.match(context(await prompt("$explore a feature"), "UserPromptSubmit"), /at="dev:explore"[\s\S]*pending: 1/);
+  assert.match(context(await open({ open: "write-plan" }), "PreToolUse"), /at="dev:write-plan"/);
+  assert.match(context(await open({ open: "skill:abcdef1234567890:2/execute-plan", kind: "skill" }), "PreToolUse"), /at="dev:execute-plan"/);
+  for (const text of ["Don't use $execute-plan", "$explore-other", "$commit"]) assert.deepEqual(await prompt(text), {});
+  for (const tool of [{ open: "explore", kind: "mcp_server" }, { open: "explore", resource: "a.md" },
+    { open: "unrelated" }, { run: "execute-plan" }]) assert.deepEqual(await open(tool), {});
+});
+
+test("fx skill names and resume cannot authorize publishing from a linked worktree", async (t) => {
+  const f = await fixture(t);
+  const repo = await gitRepo(t);
+  const cwd = join(f.root, "linked");
+  await repo.git("worktree", "add", "-b", "topic", cwd);
+  for (const event of [
+    { hook_event_name: "SessionStart", source: "resume" },
+    { hook_event_name: "UserPromptSubmit", prompt: "$execute-plan" },
+    { hook_event_name: "PreToolUse", tool_name: "toolbox", tool_input: { open: "execute-plan" } }
+  ]) {
+    const text = context(await f.run({ ...event, cwd, fx_surface: "ask" }), event.hook_event_name);
+    assert.match(text, /kind: linked/);
+    assert.doesNotMatch(text, /dev-publish/);
+  }
 });
 
 test("session start reports the main worktree from the hook cwd", async (t) => {

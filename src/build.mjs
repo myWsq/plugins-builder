@@ -8,9 +8,8 @@ const modulePath = fileURLToPath(import.meta.url);
 export const defaultProjectRoot = resolve(dirname(modulePath), "..");
 
 const NAME_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-// The compiler once rendered per-target blocks for a second bundle. Those markers are retired: the
-// build ships one Claude Code bundle, so a leftover marker is a source error, never shipped text.
-const RETIRED_TARGET_DIRECTIVE_PATTERN = /<!--[\t ]*\/?(?:claude|codex)[\t ]*-->/;
+// Both hosts consume the same rendered skills; never ship target-specific blocks.
+const RETIRED_TARGET_DIRECTIVE_PATTERN = /<!--[\t ]*\/?(?:claude|codex|fx)[\t ]*-->/;
 const FRAGMENT_FILE_PATTERN = /^([a-z0-9]+(?:-[a-z0-9]+)*)\.md$/;
 const INCLUDE_DIRECTIVE_PATTERN = /^[\t ]*<!--[\t ]*include[\t ]+([a-z0-9]+(?:-[a-z0-9]+)*)[\t ]*-->[\t ]*$/;
 const KNOWN_INCLUDE_DIRECTIVE_PATTERN = /<!--[\t ]*include\b.*-->/;
@@ -171,6 +170,15 @@ async function renderSkillTree(sourceRoot, destinationRoot, fragments) {
   await visit(destinationRoot);
 }
 
+// fx 0.0.20 rejects unknown keys, oversized fields and non-printable descriptions.
+function fxManifest({ name, version, description }) {
+  invariant(name.length <= 64, `fx mod name exceeds 64 bytes: ${name}`);
+  invariant(version.length <= 64, `${name}: fx mod version exceeds 64 bytes`);
+  invariant(Buffer.byteLength(description) <= 512 && !/[\p{Cc}\p{Bidi_Control}\u2028\u2029]/u.test(description),
+    `${name}: fx mod description must be plain text of at most 512 bytes`);
+  return { name, version, description };
+}
+
 function pluginManifest(plugin) {
   return {
     name: plugin.name,
@@ -264,6 +272,8 @@ export async function build({
       invariant(await pathExists(join(sourceRoot, "skills")), `Plugin ${name} must contain skills/`);
       if (await pathExists(join(sourceRoot, "hooks"))) {
         await readJson(join(sourceRoot, "hooks", "hooks.json"));
+        const fxHooks = join(sourceRoot, "hooks", "fx.json");
+        if (await pathExists(fxHooks)) await readJson(fxHooks);
       }
       plugins.push(plugin);
     }
@@ -276,6 +286,15 @@ export async function build({
       const bundleRoot = join(temporaryRoot, "plugins", plugin.name);
       if (externalRoots.has(plugin.name)) {
         await cp(externalRoots.get(plugin.name), bundleRoot, { recursive: true });
+        // Never add files to a pinned upstream bundle. Keep its full runtime layout
+        // (including sibling scripts and licenses) in a separate fx install root.
+        if (await pathExists(join(bundleRoot, "skills"))) {
+          invariant(!(await pathExists(join(bundleRoot, "mod.json"))),
+            `${plugin.name}: refusing to overwrite an upstream mod.json`);
+          const fxRoot = join(temporaryRoot, "fx", plugin.name);
+          await cp(bundleRoot, fxRoot, { recursive: true });
+          await writeJson(join(fxRoot, "mod.json"), fxManifest(plugin));
+        }
       } else {
         const skillFragments = await loadSkillFragments(sourceRoot);
 
@@ -288,6 +307,7 @@ export async function build({
         }
         await cp(join(projectRoot, "LICENSE"), join(bundleRoot, "LICENSE"));
         await writeJson(join(bundleRoot, ".claude-plugin", "plugin.json"), pluginManifest(plugin));
+        await writeJson(join(bundleRoot, "mod.json"), fxManifest(plugin));
       }
       entries.push({
         name: plugin.name,
