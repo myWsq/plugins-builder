@@ -94,10 +94,19 @@ Required anchors or dependencies differ materially, scope must expand, or safety
 
 ### Done criteria
 
-- [ ] Storage, hooks, confirmation policy, package delivery and installer meet T1–T4, with focused checks and review.
-- [ ] Generated bundles and documentation inspected; commands pass, no out-of-scope changes.
-- [ ] Outcome and plan index updated.
+- [x] Storage, hooks, confirmation policy, package delivery and installer meet T1–T4, with focused checks and review.
+- [x] Generated bundles and documentation inspected; commands pass, no out-of-scope changes.
+- [x] Outcome and plan index updated.
 
 ### Merge and deploy
 
 Local installation, user hook approval, native toggle and any legacy data operation are separate from shipping. Confirm preview before touching originals. Report any live model interaction not verified.
+
+## Outcome
+
+- Status: COMPLETE — 2026-12-12
+- Mode: self
+- Commits: `dc4a934..84aace8`
+- Deviations: a remote fetch timed out in one build test. Repeated the 30 focused distribution tests and `npm run verify` with a temporary file mirror of the exact external SHA, scoped to those commands. All 57 tests passed; six packages built. No source or pin overrides committed.
+- Evidence: validated generated Claude plugin (non-blocking missing listing icon warning), installed fx mod in a disposable home and exercised both packaged hook commands and helpers for cross-host correction. No trust granted.
+- Follow-ups: fx skipped its untrusted hook in the host test. Real agent decisions, user trust, user settings and any one-time migration remain local activation concerns, not part of the release.

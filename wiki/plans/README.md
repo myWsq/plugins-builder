@@ -18,4 +18,4 @@ Plans are named `YYYYMMDD-short-slug`. The numbered entries (003–009) predate 
 | [20261014-risk-based-plan-review](20261014-risk-based-plan-review.md) | DONE | subagent (opus) | none |
 | [20261109-audit-by-named-risk](20261109-audit-by-named-risk.md) | DONE | subagent (fable) | none |
 | [20261120-self-when-same-tier](20261120-self-when-same-tier.md) | DONE | self | none |
-| [20261212-shared-memory](20261212-shared-memory.md) | TODO | self | none |
+| [20261212-shared-memory](20261212-shared-memory.md) | DONE | self | none |
