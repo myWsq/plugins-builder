@@ -212,7 +212,7 @@ test("fx namespaces local skills and their references without changing Claude na
   t.after(() => rm(root, { recursive: true, force: true }));
   const projectRoot = await copyProjectFixture(root);
   const outDir = join(root, "dist");
-  const names = ["dev", "git", "arch", "market"];
+  const names = ["dev", "git", "arch", "market", "memory"];
   await updateJson(join(projectRoot, "catalog/marketplace.json"), (catalog) => { catalog.plugins = names; });
   const fixture = join(projectRoot, "plugins/dev/skills/explore");
   await writeFile(join(fixture, "sample.md"), "Use /git:pr and `arch:web`. Keep dev:unknown and dev:explore-extra.\n");
@@ -231,6 +231,10 @@ test("fx namespaces local skills and their references without changing Claude na
       assert.match(await readFile(join(claude, skill, "SKILL.md"), "utf8"), new RegExp(`^name: ${skill}$`, "m"));
     }
   }
+  for (const tree of ["fx", "plugins"]) {
+    assert.deepEqual(await snapshotTree(join(outDir, tree, "memory/hooks")), await snapshotTree(join(projectRoot, "plugins/memory/hooks")));
+  }
+  assert.match(await readFile(join(outDir, "fx/memory/skills/memory-review/SKILL.md"), "utf8"), /\$memory-manage/);
   const dev = join(outDir, "fx/dev/skills");
   assert.equal(await readFile(join(dev, "dev-explore/sample.md"), "utf8"),
     "Use $git-pr and `arch-web`. Keep dev:unknown and dev:explore-extra.\n");

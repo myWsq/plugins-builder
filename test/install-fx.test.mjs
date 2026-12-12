@@ -15,14 +15,16 @@ async function fixture(t) {
   await cp(new URL("../src/install-fx.mjs", import.meta.url), installer);
   await mkdir(home);
   await mkdir(join(root, ".claude-plugin"));
-  const plugins = ["dev", "git"].map((name) => ({ name, version: "1.0.0" }));
+  const plugins = ["dev", "git", "memory"].map((name) => ({ name, version: "1.0.0" }));
   await json(".generated-by-plugins-builder", { marketplace: "plugins" });
   await json(".claude-plugin/marketplace.json", { name: "plugins", plugins });
   for (const plugin of plugins) {
     await mkdir(join(root, "fx", plugin.name), { recursive: true });
     await json(`fx/${plugin.name}/mod.json`, plugin);
   }
-  await cp(new URL("../plugins/dev/hooks/fx.json", import.meta.url), join(root, "fx/dev/hooks/fx.json"));
+  for (const name of ["dev", "memory"]) {
+    await cp(new URL(`../plugins/${name}/hooks/fx.json`, import.meta.url), join(root, `fx/${name}/hooks/fx.json`));
+  }
   const bin = join(root, "bin");
   await mkdir(bin);
   await writeFile(join(bin, "fx"), `#!/bin/sh
@@ -91,6 +93,17 @@ test("fx installer creates all three dev hook groups on first use", async (t) =>
     JSON.parse(await readFile(new URL("../plugins/dev/hooks/fx.json", import.meta.url), "utf8")));
 });
 
+test("memory can register independently and --no-hooks skips it", async (t) => {
+  const { run, hooks } = await fixture(t);
+  const skip = run(["--no-hooks", "memory"]);
+  assert.equal(skip.status, 0, skip.stderr);
+  await assert.rejects(readFile(hooks), { code: "ENOENT" });
+  const result = run(["memory"]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(await readFile(hooks, "utf8")),
+    JSON.parse(await readFile(new URL("../plugins/memory/hooks/fx.json", import.meta.url), "utf8")));
+});
+
 test("fx installer migrates a managed source and recovers a failed replacement", async (t) => {
   const { root, run, json } = await fixture(t);
   const path = join(root, "profile/old");
@@ -120,8 +133,8 @@ test("fx installer selects mods, updates in place and merges user hooks once wit
   const config = JSON.parse(saved);
   assert.equal(config.claude_settings, true);
   assert.deepEqual(config.hooks.SessionStart[0], custom);
-  assert.equal(config.hooks.SessionStart.length, 2);
-  const again = run(["dev"], [{ name: "dev", source: join(root, "fx/dev"), on: true }]);
+  assert.equal(config.hooks.SessionStart.length, 3);
+  const again = run(["dev", "memory"], ["dev", "memory"].map((name) => ({ name, source: join(root, "fx", name), on: true })));
   assert.equal(again.status, 0, again.stderr);
   assert.match(again.stdout, /mod update dev --yes/);
   assert.doesNotMatch(again.stdout, /mod add|mod remove/);

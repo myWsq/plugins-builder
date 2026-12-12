@@ -17,7 +17,7 @@ npm run verify
 - `npm run verify` runs tests and a real catalog build.
 - `sh install-fx.sh` installs or updates the **published** marketplace, not local changes. The
   release also ships this [remote installer](docs/fx.md) at its root.
-- `npm run install:fx` builds and installs all mods from `dist/fx/` and registers the dev hooks.
+- `npm run install:fx` builds and installs all mods from `dist/fx/` and registers the dev and memory hooks.
   For a subset, use `npm run install:fx -- --no-hooks dev git`. The standalone installer is also
   shipped at the marketplace root; it never grants hook trust.
 
