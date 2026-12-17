@@ -124,6 +124,26 @@ async function bumpPluginVersion(root, name, version) {
   if ((await readdir(modRoot)).includes(".claude-plugin")) {
     await updateJson(join(modRoot, ".claude-plugin", "plugin.json"), setVersion);
   }
+  const agyRoot = join(root, "agy", name);
+  if ((await readdir(root)).includes("agy")) {
+    await updateJson(join(agyRoot, AGY_MANIFEST), setVersion);
+    if ((await readdir(agyRoot)).includes(".claude-plugin")) {
+      await updateJson(join(agyRoot, ".claude-plugin", "plugin.json"), setVersion);
+    }
+  }
+}
+
+const AGY_MANIFEST = join(".antigravity-plugin", "plugin.json");
+const AGY_MANIFEST_FIELDS = ["name", "version", "description", "author", "homepage", "repository"];
+
+// The upstream bundle, as the Claude tree ships it, and the agy copy without its derived manifest.
+async function assertExternalAgyCopy(outDir, name) {
+  const copy = await snapshotTree(join(outDir, "agy", name));
+  const manifest = JSON.parse(await readFile(join(outDir, "agy", name, AGY_MANIFEST), "utf8"));
+  delete copy[".antigravity-plugin/plugin.json"];
+  assert.deepEqual(copy, await snapshotTree(join(outDir, "plugins", name)));
+  const upstream = JSON.parse(await readFile(join(outDir, "plugins", name, ".claude-plugin", "plugin.json"), "utf8"));
+  assert.deepEqual(manifest, Object.fromEntries(AGY_MANIFEST_FIELDS.filter((key) => key in upstream).map((key) => [key, upstream[key]])));
 }
 
 test("build emits a deterministic Claude Code marketplace", async (t) => {
@@ -138,6 +158,9 @@ test("build emits a deterministic Claude Code marketplace", async (t) => {
   assert.deepEqual(await snapshotTree(first), await snapshotTree(second));
   assert.deepEqual(await readFile(join(first, "install-fx.sh")), await readFile(join(defaultProjectRoot, "install-fx.sh")));
   assert.deepEqual(await readFile(join(first, "install-fx.mjs")), await readFile(join(defaultProjectRoot, "src/install-fx.mjs")));
+  assert.deepEqual(await readFile(join(first, "install-agy.sh")), await readFile(join(defaultProjectRoot, "install-agy.sh")));
+  assert.deepEqual(await readFile(join(first, "install-agy.mjs")), await readFile(join(defaultProjectRoot, "src/install-agy.mjs")));
+  const { namespacedMods } = JSON.parse(await readFile(join(first, "BUILD_INFO.json"), "utf8"));
   const marketplace = JSON.parse(
     await readFile(join(first, ".claude-plugin", "marketplace.json"), "utf8")
   );
@@ -155,6 +178,9 @@ test("build emits a deterministic Claude Code marketplace", async (t) => {
     await assert.rejects(lstat(join(first, "plugins", name, "mod.json")), { code: "ENOENT" });
     const mod = join(first, "fx", name, "mod.json");
     assert.deepEqual(JSON.parse(await readFile(mod, "utf8")), { name, version, description });
+    const agyManifest = JSON.parse(await readFile(join(first, "agy", name, AGY_MANIFEST), "utf8"));
+    assert.deepEqual([agyManifest.name, agyManifest.version, agyManifest.description], [name, version, description]);
+    if (!namespacedMods.includes(name)) await assertExternalAgyCopy(first, name);
     assert.deepEqual(
       Object.keys(entry),
       ["name", "source", "version", "description", "author", "category", "homepage"],
@@ -176,6 +202,27 @@ test("build emits a deterministic Claude Code marketplace", async (t) => {
     "keywords"
   ]);
   assert.equal(devManifest.version, devDescriptor.version);
+
+  const devAgy = JSON.parse(await readFile(join(first, "agy", "dev", AGY_MANIFEST), "utf8"));
+  assert.deepEqual(devAgy, Object.fromEntries(AGY_MANIFEST_FIELDS.map((key) => [key, devDescriptor[key]])));
+  assert.deepEqual(Object.keys(devAgy), AGY_MANIFEST_FIELDS);
+  for (const name of ["dev", "memory"]) {
+    // agy reads hooks only from the plugin root; the scripts stay under hooks/.
+    assert.deepEqual(
+      await readFile(join(first, "agy", name, "hooks.json")),
+      await readFile(join(defaultProjectRoot, "plugins", name, "hooks", "agy.json"))
+    );
+    for (const file of ["hooks.json", "fx.json"]) {
+      await assert.rejects(lstat(join(first, "agy", name, "hooks", file)), { code: "ENOENT" }, `${name} ${file}`);
+    }
+    await lstat(join(first, "agy", name, "LICENSE"));
+    await assert.rejects(lstat(join(first, "agy", name, ".claude-plugin")), { code: "ENOENT" });
+  }
+  await lstat(join(first, "agy", "dev", "hooks", "context.mjs"));
+  await lstat(join(first, "agy", "dev", "hooks", "principles.md"));
+  await lstat(join(first, "agy", "memory", "hooks", "memory.mjs"));
+  await assert.rejects(lstat(join(first, "agy", "git", "hooks.json")), { code: "ENOENT" });
+  await assert.rejects(lstat(join(first, "agy", "git", "hooks")), { code: "ENOENT" });
 
   const sourceSkills = join(defaultProjectRoot, "plugins", "dev", "skills");
   const devFragments = await loadFragmentFixture("dev");
@@ -230,7 +277,12 @@ test("fx namespaces local skills and their references without changing Claude na
       assert.doesNotMatch(md, /<!-- include |\bdev:(explore|write-plan|execute-plan)\b|\barch:web\b|\bgit:pr\b/);
       assert.match(await readFile(join(claude, skill, "SKILL.md"), "utf8"), new RegExp(`^name: ${skill}$`, "m"));
     }
+    // agy gets the same namespaced directories and rewritten Markdown as fx.
+    assert.deepEqual(await snapshotTree(join(outDir, "agy", name, "skills")), await snapshotTree(fx));
   }
+  assert.equal(await readFile(join(outDir, "agy/dev/skills/dev-explore/sample.md"), "utf8"),
+    "Use $git-pr and `arch-web`. Keep dev:unknown and dev:explore-extra.\n");
+  assert.match(await readFile(join(outDir, "agy/dev/skills/dev-explore/SKILL.md"), "utf8"), /^name: dev-explore$/m);
   for (const tree of ["fx", "plugins"]) {
     assert.deepEqual(await snapshotTree(join(outDir, tree, "memory/hooks")), await snapshotTree(join(projectRoot, "plugins/memory/hooks")));
   }
@@ -332,6 +384,18 @@ test("build rejects a plugin hooks directory without valid hooks.json", async (t
     build({ projectRoot, outDir: join(temporaryRoot, "dist") }),
     /Unable to read .*hooks\.json/
   );
+});
+
+test("build rejects an invalid agy hook configuration before replacing dist", async (t) => {
+  const temporaryRoot = await mkdtemp(join(tmpdir(), "plugins-builder-agy-hooks-"));
+  t.after(() => rm(temporaryRoot, { recursive: true, force: true }));
+  const projectRoot = await copyProjectFixture(temporaryRoot);
+  const outDir = join(temporaryRoot, "dist");
+  await mkdir(outDir);
+  await writeFile(join(outDir, "previous.txt"), "previous build\n");
+  await writeFile(join(projectRoot, "plugins", "memory", "hooks", "agy.json"), "{ not json\n");
+  await assert.rejects(build({ projectRoot, outDir }), /Invalid JSON in .*agy\.json/);
+  assert.equal(await readFile(join(outDir, "previous.txt"), "utf8"), "previous build\n");
 });
 
 test("fx rejects oversized and non-printable manifest metadata before replacing dist", async (t) => {
@@ -523,6 +587,17 @@ test("release gate requires a plugin version bump for payload changes", async (t
   await writeFile(fxOnly, `${skill}\nAn fx-only change.\n`);
   await assert.rejects(checkRelease({ currentDir, nextDir }), /payload changed without a version bump/);
   await writeFile(fxOnly, skill);
+  const agyManifest = join(nextDir, "agy", "dev", AGY_MANIFEST);
+  const agyOriginal = await readFile(agyManifest, "utf8");
+  await updateJson(agyManifest, (value) => { value.version = "999.0.0"; });
+  await assert.rejects(checkRelease({ currentDir, nextDir }), /agy plugin\.json disagrees/);
+  await writeFile(agyManifest, agyOriginal);
+  const agyOnly = join(nextDir, "agy/dev/skills/dev-explore/SKILL.md");
+  const agySkill = await readFile(agyOnly, "utf8");
+  await writeFile(agyOnly, `${agySkill}\nAn agy-only change.\n`);
+  await assert.rejects(checkRelease({ currentDir, nextDir }), /payload changed without a version bump/);
+  await writeFile(agyOnly, agySkill);
+  await checkRelease({ currentDir, nextDir });
   await writeFile(
     join(nextDir, "plugins", "dev", "skills", "release-change.txt"),
     "changed\n"
@@ -534,6 +609,57 @@ test("release gate requires a plugin version bump for payload changes", async (t
 
   await bumpPluginVersion(nextDir, "dev", "999.0.0");
   await checkRelease({ currentDir, nextDir });
+});
+
+test("release gate keeps the external agy copy equal to upstream apart from its manifest", async (t) => {
+  const temporaryRoot = await mkdtemp(join(tmpdir(), "plugins-builder-agy-external-"));
+  t.after(() => rm(temporaryRoot, { recursive: true, force: true }));
+  const currentDir = join(temporaryRoot, "current");
+  const nextDir = join(temporaryRoot, "next");
+  await build({ outDir: currentDir, sourceRevision: "current" });
+  await build({ outDir: nextDir, sourceRevision: "next" });
+  const { namespacedMods } = JSON.parse(await readFile(join(nextDir, "BUILD_INFO.json"), "utf8"));
+  const names = JSON.parse(await readFile(join(nextDir, ".claude-plugin", "marketplace.json"), "utf8"))
+    .plugins.map((entry) => entry.name);
+  const external = names.filter((name) => !namespacedMods.includes(name));
+  assert.ok(external.length > 0, "the catalog has an external plugin");
+  const copy = join(nextDir, "agy", external[0]);
+
+  const tampered = join(copy, "tampered.txt");
+  await writeFile(tampered, "not upstream\n");
+  await assert.rejects(checkRelease({ currentDir, nextDir }), /Separate agy payload differs from upstream bundle/);
+  await rm(tampered);
+  const extra = join(copy, ".antigravity-plugin", "extra.json");
+  await writeFile(extra, "{}\n");
+  await assert.rejects(checkRelease({ currentDir, nextDir }), /must hold only plugin\.json/);
+  await rm(extra);
+  const manifest = join(copy, AGY_MANIFEST);
+  const original = await readFile(manifest, "utf8");
+  await updateJson(manifest, (value) => { value.description = "Disagrees with upstream."; });
+  await assert.rejects(checkRelease({ currentDir, nextDir }), /agy plugin\.json disagrees/);
+  await writeFile(manifest, original);
+  await checkRelease({ currentDir, nextDir });
+});
+
+test("a baseline without agy bundles requires a bump for local plugins only", async (t) => {
+  const temporaryRoot = await mkdtemp(join(tmpdir(), "plugins-builder-agy-baseline-"));
+  t.after(() => rm(temporaryRoot, { recursive: true, force: true }));
+  const currentDir = join(temporaryRoot, "current");
+  const nextDir = join(temporaryRoot, "next");
+  await build({ outDir: currentDir, sourceRevision: "current" });
+  await build({ outDir: nextDir, sourceRevision: "next" });
+  await rm(join(currentDir, "agy"), { recursive: true });
+
+  await assert.rejects(checkRelease({ currentDir, nextDir }), /payload changed without a version bump/);
+  // The external copy adds no payload of its own, so only the namespaced plugins need a bump.
+  const { namespacedMods } = JSON.parse(await readFile(join(nextDir, "BUILD_INFO.json"), "utf8"));
+  for (const name of namespacedMods) await bumpPluginVersion(nextDir, name, "999.0.0");
+  await checkRelease({ currentDir, nextDir });
+
+  await rm(join(nextDir, "agy", namespacedMods[0]), { recursive: true });
+  await assert.rejects(checkRelease({ currentDir, nextDir }), /is not a directory in the marketplace/);
+  await rm(join(nextDir, "agy"), { recursive: true });
+  await assert.rejects(checkRelease({ currentDir, nextDir }), /Missing agy bundle/);
 });
 
 test("release gate treats the marketplace entry as versioned plugin payload", async (t) => {
