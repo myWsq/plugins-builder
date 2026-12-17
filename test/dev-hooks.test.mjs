@@ -403,3 +403,112 @@ test("the installed hook command resolves the shipped script without a plugin ro
   assert.ok(text.startsWith("<dev-principles>\n# Working principles\n"));
   assert.ok(text.endsWith('<dev-orchestrator at="session-start">\nmodel: claude-fable-5-1\ntop-tier: yes\n</dev-orchestrator>'));
 });
+
+// agy hook payloads use camelCase keys; the host argument, not the payload shape, selects this mode.
+function agyRun(input, options = {}) {
+  return runHook({ conversationId: "conversation-one", modelName: "fable", ...input }, { host: "agy", ...options });
+}
+
+function agyText(result) {
+  assert.deepEqual(Object.keys(result), ["injectSteps"]);
+  assert.equal(result.injectSteps.length, 1);
+  assert.deepEqual(Object.keys(result.injectSteps[0]), ["systemMessage"]);
+  assert.deepEqual(Object.keys(result.injectSteps[0].systemMessage), ["systemMessage"]);
+  assert.equal(typeof result.injectSteps[0].systemMessage.systemMessage, "string");
+  return result.injectSteps[0].systemMessage.systemMessage;
+}
+
+function agyTurn(lastUserInput, cwd, fields = {}) {
+  return { hookEventName: "PreInvocation", invocationNum: 0, lastUserInput, cwd, ...fields };
+}
+
+test("agy session start injects the principles and the workspace Claude Code gets, in agy's shape", async (t) => {
+  const repo = await gitRepo(t);
+  const principles = (await readFile(new URL("../plugins/dev/hooks/principles.md", import.meta.url), "utf8")).trim();
+  const expected = `<dev-principles>\n${principles}\n</dev-principles>\n\n<dev-workspace at="session-start">\nkind: main\npath: ${repo.real}\nbranch: main\n</dev-workspace>`;
+  // The working directory falls back to the first workspace path when cwd is absent.
+  assert.equal(agyText(await agyRun({ hookEventName: "SessionStart", workspacePaths: [repo.root] })), expected);
+  const plain = await mkdtemp(join(tmpdir(), "dev-plain-"));
+  t.after(() => rm(plain, { recursive: true, force: true }));
+  assert.equal(agyText(await agyRun({ hookEventName: "SessionStart", cwd: repo.root, workspacePaths: [plain] })), expected);
+  const claude = context(await runHook({ hook_event_name: "SessionStart", source: "startup", cwd: repo.root },
+    { env: { CLAUDE_PLUGIN_ROOT: fileURLToPath(new URL("../plugins/dev", import.meta.url)) } }));
+  assert.equal(claude, expected);
+});
+
+test("agy refreshes workspace facts when the first call of a turn names a dev skill", async (t) => {
+  const repo = await gitRepo(t);
+  await writeFile(join(repo.root, "pending"), "change\n");
+  for (const skill of ["dev-explore", "dev-write-plan", "dev-execute-plan"]) {
+    assert.equal(agyText(await agyRun(agyTurn(`Please use ${skill} for this.`, repo.root))),
+      `<dev-workspace at="${skill}">\nkind: main\npath: ${repo.real}\nbranch: main\npending: 1\n</dev-workspace>`);
+  }
+  assert.match(agyText(await agyRun(agyTurn("$dev-write-plan then dev-execute-plan", repo.root))), /^<dev-workspace at="dev-write-plan">/);
+  assert.match(agyText(await agyRun(agyTurn("dev-explorer or dev-execute-plan?", repo.root))), /^<dev-workspace at="dev-execute-plan">/);
+  // protojson omits a zero invocationNum; a string-encoded zero counts as well.
+  for (const invocationNum of [undefined, "0"]) {
+    assert.match(agyText(await agyRun(agyTurn("dev-explore", repo.root, { invocationNum }))), /at="dev-explore"/);
+  }
+});
+
+test("agy injects nothing after the first call of a turn or for names that merely contain a skill", async (t) => {
+  const repo = await gitRepo(t);
+  for (const invocationNum of [1, 2, "1"]) assert.deepEqual(await agyRun(agyTurn("dev-explore", repo.root, { invocationNum })), {});
+  for (const text of ["dev-explorer", "my-dev-explore", "dev_explore", "dev-explore_x", "dev-explore-other", "dev-explore2",
+    "explore", "dev:explore", "git-commit", ""]) {
+    assert.deepEqual(await agyRun(agyTurn(text, repo.root)), {}, text);
+  }
+  assert.deepEqual(await agyRun(agyTurn(undefined, repo.root)), {});
+  for (const hookEventName of ["PostInvocation", "PreToolUse", "Stop", undefined]) {
+    assert.deepEqual(await agyRun({ hookEventName, invocationNum: 0, lastUserInput: "dev-explore", cwd: repo.root }), {});
+  }
+  // Claude-shaped input is not agy input: the host argument alone selects the mode.
+  assert.deepEqual(await agyRun({ hook_event_name: "PreToolUse", tool_name: "Skill", tool_input: { skill: "dev:explore" }, cwd: repo.root }), {});
+  assert.deepEqual(await runHook(null, { host: "agy" }), {});
+  assert.deepEqual(await runHook("SessionStart", { host: "agy" }), {});
+});
+
+test("agy never reports the orchestrator or publication facts, even from a linked worktree", async (t) => {
+  const p = await publishable(t);
+  const start = agyText(await agyRun({ hookEventName: "SessionStart", cwd: p.linked, modelName: "claude-fable-5-1" }, { execFileImpl: p.execFileImpl }));
+  assert.match(start, /kind: linked/);
+  for (const text of [start, agyText(await agyRun(agyTurn("dev-execute-plan", p.linked), { execFileImpl: p.execFileImpl })),
+    agyText(await agyRun(agyTurn("dev-write-plan", p.linked), { execFileImpl: p.execFileImpl }))]) {
+    assert.doesNotMatch(text, /dev-orchestrator|dev-publish/);
+  }
+  assert.deepEqual(p.calls, []);
+});
+
+test("agy hook configuration registers SessionStart and PreInvocation under one name", async () => {
+  const config = JSON.parse(await readFile(new URL("../plugins/dev/hooks/agy.json", import.meta.url), "utf8"));
+  const names = Object.keys(config);
+  assert.equal(names.length, 1);
+  assert.deepEqual(Object.keys(config[names[0]]).sort(), ["PreInvocation", "SessionStart"]);
+  for (const handlers of Object.values(config[names[0]])) {
+    assert.equal(handlers.length, 1);
+    assert.equal(handlers[0].type, "command");
+    assert.match(handlers[0].command, /context\.mjs agy$/);
+  }
+});
+
+test("the agy hook command runs the installed script from the plugin directory", async (t) => {
+  const repo = await gitRepo(t);
+  const root = await mkdtemp(join(tmpdir(), "dev-agy-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  // agy installs a copy of the bundle and runs hook commands with the plugin directory as cwd.
+  const plugin = join(root, "agy plugins", "dev");
+  await cp(new URL("../plugins/dev/hooks/", import.meta.url), join(plugin, "hooks"), { recursive: true });
+  await cp(new URL("../plugins/dev/hooks/agy.json", import.meta.url), join(plugin, "hooks.json"));
+  const config = Object.values(JSON.parse(await readFile(join(plugin, "hooks.json"), "utf8")))[0];
+  const invoke = (event, input) => execFileSync("/bin/sh", ["-c", config[event][0].command], {
+    cwd: plugin, env: { PATH: process.env.PATH, PLUGIN_ROOT: plugin }, encoding: "utf8",
+    input: typeof input === "string" ? input : JSON.stringify(input)
+  });
+  const start = agyText(JSON.parse(invoke("SessionStart", { hookEventName: "SessionStart", cwd: repo.root })));
+  assert.ok(start.startsWith("<dev-principles>\n# Working principles\n"));
+  assert.ok(start.endsWith(`<dev-workspace at="session-start">\nkind: main\npath: ${repo.real}\nbranch: main\n</dev-workspace>`));
+  assert.equal(agyText(JSON.parse(invoke("PreInvocation", agyTurn("dev-explore", repo.root)))),
+    `<dev-workspace at="dev-explore">\nkind: main\npath: ${repo.real}\nbranch: main\npending: 0\n</dev-workspace>`);
+  assert.deepEqual(JSON.parse(invoke("PreInvocation", agyTurn("dev-explore", repo.root, { invocationNum: 3 }))), {});
+  assert.deepEqual(JSON.parse(invoke("PreInvocation", "{ not json secret-marker")), {});
+});
