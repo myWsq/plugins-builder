@@ -54,7 +54,8 @@ function indexEntries(entries, label) {
   return result;
 }
 
-async function digestTree(root, { omitModManifest = false } = {}) {
+// `omit` names one top-level entry (a derived manifest file or directory) left out of the digest.
+async function digestTree(root, { omit = null } = {}) {
   const hash = createHash("sha256");
 
   async function visit(directory) {
@@ -65,11 +66,11 @@ async function digestTree(root, { omitModManifest = false } = {}) {
       const stat = await lstat(path);
       const name = relative(root, path);
       if (stat.isSymbolicLink()) throw new Error(`Symlink in release tree: ${name}`);
+      if (name === omit) continue;
       if (stat.isDirectory()) {
         hash.update(`directory\0${name}\0`);
         await visit(path);
       } else if (stat.isFile()) {
-        if (omitModManifest && name === "mod.json") continue;
         hash.update(`file\0${name}\0${stat.mode & 0o777}\0`);
         hash.update(await readFile(path));
         hash.update("\0");
@@ -116,7 +117,7 @@ async function inspectFxMod(root, manifest, digest, namespaced) {
     throw new Error(`Missing fx mod for ${name}`);
   }
   const modRoot = await resolvePluginRoot(root, name, `fx/${name}`);
-  const modDigest = await digestTree(modRoot, { omitModManifest: !namespaced });
+  const modDigest = await digestTree(modRoot, { omit: namespaced ? null : "mod.json" });
   if (!namespaced && modDigest !== digest) {
     throw new Error(`Separate fx payload differs from upstream bundle for ${name}`);
   }
@@ -127,12 +128,41 @@ async function inspectFxMod(root, manifest, digest, namespaced) {
   return namespaced ? modDigest : "";
 }
 
-async function inspectMarketplace(root, { checkFx = false } = {}) {
+// The agy tree follows the fx rules. Its derived manifest lives alone in .antigravity-plugin/,
+// so an external copy is compared with upstream without that directory.
+async function inspectAgyBundle(root, manifest, digest, namespaced) {
+  const { name, version, description } = manifest;
+  const agy = join(root, "agy");
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) || !(await exists(agy)) || !(await lstat(agy)).isDirectory()) {
+    throw new Error(`Missing agy bundle for ${name}`);
+  }
+  const bundleRoot = await resolvePluginRoot(root, name, `agy/${name}`);
+  const manifestRoot = join(bundleRoot, ".antigravity-plugin");
+  const manifestStat = await exists(manifestRoot) ? await lstat(manifestRoot) : null;
+  if (!manifestStat?.isDirectory() || stableJson(await readdir(manifestRoot)) !== stableJson(["plugin.json"])) {
+    throw new Error(`agy bundle for ${name} must hold only plugin.json in .antigravity-plugin/`);
+  }
+  const bundleDigest = await digestTree(bundleRoot, { omit: namespaced ? null : ".antigravity-plugin" });
+  if (!namespaced && bundleDigest !== digest) {
+    throw new Error(`Separate agy payload differs from upstream bundle for ${name}`);
+  }
+  const plugin = await readJson(join(manifestRoot, "plugin.json"));
+  if (stableJson({ name: plugin.name, version: plugin.version, description: plugin.description })
+      !== stableJson({ name, version, description })) {
+    throw new Error(`agy plugin.json disagrees with plugin manifest for ${name}`);
+  }
+  return namespaced ? bundleDigest : "";
+}
+
+// `candidate` marks the build being released: it must carry every host copy. A published
+// baseline may predate the agy tree and is then read without it.
+async function inspectMarketplace(root, { candidate = false } = {}) {
   const marketplace = await readJson(join(root, ".claude-plugin", "marketplace.json"));
   const entries = indexEntries(marketplace.plugins, "Claude marketplace");
   // Older snapshots stored local mods inside the already-hashed Claude bundle.
   const info = join(root, "BUILD_INFO.json");
   const namespaced = new Set((await exists(info)) ? (await readJson(info)).namespacedMods : []);
+  const hasAgy = await exists(join(root, "agy"));
 
   const plugins = new Map();
   for (const [name, entry] of entries) {
@@ -149,13 +179,16 @@ async function inspectMarketplace(root, { checkFx = false } = {}) {
     }
 
     const digest = await digestTree(pluginRoot);
-    const fxDigest = namespaced.has(name) || (checkFx && await exists(join(pluginRoot, "skills")))
-      ? await inspectFxMod(root, manifest, digest, namespaced.has(name)) : "";
+    const hostCopies = namespaced.has(name) || (candidate && await exists(join(pluginRoot, "skills")));
+    const fxDigest = hostCopies ? await inspectFxMod(root, manifest, digest, namespaced.has(name)) : "";
+    const agyDigest = hostCopies && (candidate || hasAgy)
+      ? await inspectAgyBundle(root, manifest, digest, namespaced.has(name)) : "";
     const fingerprint = createHash("sha256")
       .update(stableJson(entry))
       .update("\0")
       .update(digest)
       .update(fxDigest)
+      .update(agyDigest)
       .digest("hex");
     plugins.set(name, { version: entry.version, fingerprint });
   }
@@ -197,7 +230,7 @@ export async function checkRelease({
   }
 
   const currentPlugins = await inspectMarketplace(currentDir);
-  const nextPlugins = await inspectMarketplace(nextDir, { checkFx: true });
+  const nextPlugins = await inspectMarketplace(nextDir, { candidate: true });
   const removalManifest = join(nextDir, ".removed-plugins.json");
   const declaredRemovals = new Set(
     (await exists(removalManifest)) ? await readJson(removalManifest) : []

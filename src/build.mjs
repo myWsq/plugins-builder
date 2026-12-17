@@ -1,5 +1,5 @@
 import { cp, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import semver from "semver";
 import { fetchExternalPlugin, validateExternalBundle, validateExternalDescriptor } from "./external-plugin.mjs";
@@ -13,6 +13,10 @@ const RETIRED_TARGET_DIRECTIVE_PATTERN = /<!--[\t ]*\/?(?:claude|codex|fx)[\t ]*
 const FRAGMENT_FILE_PATTERN = /^([a-z0-9]+(?:-[a-z0-9]+)*)\.md$/;
 const INCLUDE_DIRECTIVE_PATTERN = /^[\t ]*<!--[\t ]*include[\t ]+([a-z0-9]+(?:-[a-z0-9]+)*)[\t ]*-->[\t ]*$/;
 const KNOWN_INCLUDE_DIRECTIVE_PATTERN = /<!--[\t ]*include\b.*-->/;
+// agy prefers this native manifest over an upstream .claude-plugin/plugin.json.
+const AGY_MANIFEST = join(".antigravity-plugin", "plugin.json");
+// Other hosts' hook registrations; agy reports hooks/hooks.json as never loaded.
+const FOREIGN_HOOK_FILES = new Set(["hooks.json", "fx.json"]);
 
 function invariant(condition, message) {
   if (!condition) {
@@ -224,6 +228,11 @@ function fxManifest({ name, version, description }) {
   return { name, version, description };
 }
 
+// agy 1.5.32 silently drops unknown manifest fields, so license and keywords stay out.
+function agyManifest({ name, version, description, author, homepage, repository }) {
+  return { name, version, description, author, homepage, repository };
+}
+
 function pluginManifest(plugin) {
   return {
     name: plugin.name,
@@ -317,8 +326,10 @@ export async function build({
       invariant(await pathExists(join(sourceRoot, "skills")), `Plugin ${name} must contain skills/`);
       if (await pathExists(join(sourceRoot, "hooks"))) {
         await readJson(join(sourceRoot, "hooks", "hooks.json"));
-        const fxHooks = join(sourceRoot, "hooks", "fx.json");
-        if (await pathExists(fxHooks)) await readJson(fxHooks);
+        for (const host of ["fx", "agy"]) {
+          const hostHooks = join(sourceRoot, "hooks", `${host}.json`);
+          if (await pathExists(hostHooks)) await readJson(hostHooks);
+        }
       }
       plugins.push(plugin);
     }
@@ -341,22 +352,40 @@ export async function build({
           const fxRoot = join(temporaryRoot, "fx", plugin.name);
           await cp(bundleRoot, fxRoot, { recursive: true });
           await writeJson(join(fxRoot, "mod.json"), fxManifest(plugin));
+          invariant(!(await pathExists(join(bundleRoot, AGY_MANIFEST))),
+            `${plugin.name}: refusing to overwrite an upstream ${AGY_MANIFEST}`);
+          const agyRoot = join(temporaryRoot, "agy", plugin.name);
+          await cp(bundleRoot, agyRoot, { recursive: true });
+          await writeJson(join(agyRoot, AGY_MANIFEST), agyManifest(plugin));
         }
       } else {
         const skillFragments = await loadSkillFragments(sourceRoot);
         const fxRoot = join(temporaryRoot, "fx", plugin.name);
+        const agyRoot = join(temporaryRoot, "agy", plugin.name);
         await renderSkillTree(join(sourceRoot, "skills"), join(bundleRoot, "skills"), skillFragments);
         await writeFxSkills(join(bundleRoot, "skills"), join(fxRoot, "skills"), plugin.name, skillNames);
-        for (const root of [bundleRoot, fxRoot]) {
+        // agy uses the same namespaced skill names and rewritten references as fx.
+        await cp(join(fxRoot, "skills"), join(agyRoot, "skills"), { recursive: true });
+        const sourceHooks = join(sourceRoot, "hooks");
+        const agyFilter = (source) => !(dirname(source) === sourceHooks && FOREIGN_HOOK_FILES.has(basename(source)));
+        for (const root of [bundleRoot, fxRoot, agyRoot]) {
           for (const component of ["hooks", "agents"]) {
             if (await pathExists(join(sourceRoot, component))) {
-              await cp(join(sourceRoot, component), join(root, component), { recursive: true });
+              await cp(join(sourceRoot, component), join(root, component), {
+                recursive: true,
+                ...(root === agyRoot ? { filter: agyFilter } : {})
+              });
             }
           }
           await cp(join(projectRoot, "LICENSE"), join(root, "LICENSE"));
         }
+        // agy loads plugin hooks only from hooks.json at the plugin root.
+        if (await pathExists(join(sourceHooks, "agy.json"))) {
+          await cp(join(sourceHooks, "agy.json"), join(agyRoot, "hooks.json"));
+        }
         await writeJson(join(bundleRoot, ".claude-plugin", "plugin.json"), pluginManifest(plugin));
         await writeJson(join(fxRoot, "mod.json"), fxManifest(plugin));
+        await writeJson(join(agyRoot, AGY_MANIFEST), agyManifest(plugin));
       }
       entries.push({
         name: plugin.name,
@@ -382,6 +411,8 @@ export async function build({
     await cp(marketReadme, join(temporaryRoot, "README.md"));
     await cp(new URL("../install-fx.sh", import.meta.url), join(temporaryRoot, "install-fx.sh"));
     await cp(new URL("./install-fx.mjs", import.meta.url), join(temporaryRoot, "install-fx.mjs"));
+    await cp(new URL("../install-agy.sh", import.meta.url), join(temporaryRoot, "install-agy.sh"));
+    await cp(new URL("./install-agy.mjs", import.meta.url), join(temporaryRoot, "install-agy.mjs"));
     await writeJson(join(temporaryRoot, "BUILD_INFO.json"), {
       schemaVersion: 1,
       builderVersion: packageJson.version,
