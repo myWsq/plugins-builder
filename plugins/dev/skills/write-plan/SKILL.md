@@ -252,7 +252,7 @@ from this section. Delete it if empty.
 
 ### 5. Plan audit
 
-Only when `Plan review: audit`. Otherwise skip to step 6. On fx, if the top-tier reviewer is not known to be available, apply the dispatch failure rule in step 5.4; never silently substitute the default model or execute unreviewed.
+Only when `Plan review: audit`. Otherwise skip to step 6. On fx and agy, if the top-tier reviewer is not known to be available, apply the dispatch failure rule in step 5.4; never silently substitute the default model or execute unreviewed.
 
 Skip it as well when the latest injected `<dev-orchestrator>` block (in Claude Code the plugin's hooks inject one at session start and when this skill starts) says `top-tier: yes`: the audit dispatches the top Claude tier, and a reviewer at the orchestrator's own tier is worse than none. Record `Plan review: audit — skipped, orchestrator already at the top tier` and go to step 6. Do not probe the model yourself; without a block, or with `top-tier: no`, run the review.
 
