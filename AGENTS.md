@@ -32,6 +32,9 @@ Generated content:
 - `dist/`: disposable local build output; ignored by Git.
 - `dist/docs/`: copied marketplace documentation, emitted once rather than bundled in each plugin.
 - `dist/README.md`: byte-for-byte copy of `MARKET_README.md`.
+- `dist/agy/<name>/`: native agy plugin for every plugin with skills, using the fx skill names.
+- `dist/install-agy.sh` and `dist/install-agy.mjs`: copies of `install-agy.sh` and
+  `src/install-agy.mjs`, the agy installer shipped at the release root.
 - `myWsq/plugins@main`: published generated snapshot; the release workflow owns it.
 
 `npm run build` recreates `dist/` from scratch. `sync-release.mjs` removes old generated target
@@ -44,7 +47,13 @@ The compiler ships `skills/` with fragment includes expanded, and copies the opt
 `agents/` directories verbatim, into one Claude Code bundle per plugin. Hooks follow a directory
 convention instead of a descriptor field: `hooks/hooks.json` must exist and parse as JSON, and the
 tree is copied verbatim because it is already Claude's native format; `agents/` is copied the same
-way. The compiler then copies `docs/` plus `MARKET_README.md` to the release root. Documentation
+way. An optional `hooks/agy.json` must parse as JSON as well: agy reads plugin hooks only from the
+plugin root, so the compiler writes it as `hooks.json` at the root of the agy bundle, whose
+`hooks/` copy leaves out the other hosts' `hooks.json` and `fx.json`. The agy manifest is
+`.antigravity-plugin/plugin.json` with `name`, `version`, `description`, `author`, `homepage` and
+`repository` only, because agy silently drops any other field. An external plugin's agy copy is
+the upstream bundle plus that manifest; the build fails rather than overwrite one upstream ships.
+The compiler then copies `docs/` plus `MARKET_README.md` to the release root. Documentation
 has no catalog schema or required per-plugin layout. Adding commands or other new components is
 compiler work: extend the descriptor when generated files need rendering, use a directory
 convention when a native format ships verbatim, and add tests before expecting those files to
@@ -70,15 +79,26 @@ dist/
 ├── .claude-plugin/marketplace.json
 ├── docs/...
 ├── README.md
-└── plugins/<name>/
-    ├── .claude-plugin/plugin.json
+├── install-fx.sh, install-fx.mjs
+├── install-agy.sh, install-agy.mjs
+├── plugins/<name>/
+│   ├── .claude-plugin/plugin.json
+│   ├── LICENSE
+│   ├── agents/
+│   ├── hooks/
+│   └── skills/
+├── fx/<name>/
+└── agy/<name>/
+    ├── .antigravity-plugin/plugin.json
     ├── LICENSE
     ├── agents/
-    ├── hooks/
-    └── skills/
+    ├── hooks.json        from hooks/agy.json
+    ├── hooks/            scripts, without hooks.json and fx.json
+    └── skills/<name>-<skill>/
 ```
 
 The marketplace index points at each bundle through the entry's `source` (`./plugins/<name>`).
+The fx and agy copies of a plugin live at `fx/<name>/` and `agy/<name>/`.
 Do not use symlinks in source or output.
 
 ## Adding or updating a plugin
@@ -121,7 +141,12 @@ GitHub Actions rejects a mismatch or a tag created from another branch.
 The release gate compares the currently published and candidate bundles plus their marketplace
 entries. It locates each bundle through the entry's `source`, never through an assumed directory
 prefix, so the bundle directory can move as long as every affected plugin version is bumped.
-Changed payload with an unchanged or lower plugin version fails. SemVer parsing and precedence use
+For a local plugin the fingerprint also covers its `fx/<name>/` and `agy/<name>/` trees, so a
+change that only reaches one host still needs a bump. An external plugin's fx and agy copies must
+equal the upstream bundle apart from their derived manifests, which must agree with the upstream
+`name`, `version` and `description`; they add nothing to its fingerprint. A published baseline
+without `agy/` is read without it, so the first release that ships agy bundles bumps every local
+plugin. Changed payload with an unchanged or lower plugin version fails. SemVer parsing and precedence use
 the npm `semver` package; build metadata alone is not an upgrade. Marketplace documents under
 `docs/` and `MARKET_README.md` are not installed plugin payload and therefore do not require a
 plugin version bump.
@@ -145,6 +170,7 @@ npm run verify
 npm run check:tag -- v0.2.1
 git clone --depth 1 https://github.com/myWsq/plugins.git /tmp/published
 npm run check:release -- --current /tmp/published --next dist
+npm run install:agy
 ```
 
 - `npm test`: deterministic-build, source validation, stale-file, sync-safety, version, and
@@ -155,6 +181,10 @@ npm run check:release -- --current /tmp/published --next dist
 - `npm run check:release`: enforce installed plugin version monotonicity against a generated
   baseline. The baseline must be a fresh clone of the published snapshot — never a long-lived
   sibling checkout, which drifts behind and turns the gate into a false pass.
+- `npm run install:agy`: build, then install the bundles from `dist/agy/` into agy with
+  `agy plugin install` (`-- dev git` for a subset). It refuses a same-named agy plugin it did not
+  install, and never writes agy's `hooks.json` or `config.json`. `install-agy.sh` does the same for
+  the published checkout.
 
 For a traceable local build, set `SOURCE_REVISION=<git-sha>`.
 
