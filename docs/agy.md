@@ -78,6 +78,13 @@ known to be available.
 Known gap: when the model starts a dev skill on its own, without your message naming it, no hook
 fires, so the skill works from the session-start snapshot or inspects Git itself.
 
+Known limitation: the bodies of `dev-execute-plan` and `dev-write-plan` exceed agy's 24000-byte
+skill body limit. `agy plugin validate` warns that only the first 24000 bytes are loaded, so
+`agy plugin validate --strict` fails for the dev plugin only; it passes without `--strict`, and
+the other plugins pass with it. In agy 1.5.32 CLI sessions the agent reads `SKILL.md` as a file
+and received the full text. A surface that loads only the first 24000 bytes of a skill body would
+miss the end of those two skills.
+
 ## Update or remove
 
 Rerun the install command, or `node install-agy.mjs` in an updated checkout, to replace each
