@@ -9,6 +9,7 @@
   "scripts": {
     "build": "node src/build.mjs",
     "install:fx": "npm run build && node dist/install-fx.mjs",
+    "install:agy": "npm run build && node dist/install-agy.mjs",
     "check:release": "node src/check-release.mjs",
     "check:tag": "node src/check-tag.mjs",
     "test": "node --test",
