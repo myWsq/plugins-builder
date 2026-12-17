@@ -503,3 +503,27 @@ Out of scope:
 - Rollback for a user: `agy plugin uninstall <name>` per plugin. The acceptance run leaves the six
   plugins installed in the owner's agy from `dist/agy/` of this worktree; reinstall from the
   published checkout after the release, or uninstall them, once the worktree is removed.
+
+## Outcome
+
+- Status: APPROVE — 2026-12-17
+- Mode: subagent(opus), one work package, one docs-only revision round
+- Commits: `9c60daf..a918191`
+- Deviations:
+  - `agy plugin validate --strict` fails for the dev bundle only (two warnings: the bodies of
+    `dev-execute-plan` and `dev-write-plan` exceed agy's 24000-byte skill body limit). Accepted:
+    in real agy 1.5.32 CLI sessions the agent read `SKILL.md` as a file and received the full
+    text; shortening the skills was outside the plan's scope. Recorded in `docs/agy.md`.
+  - The dev hook treats a missing `invocationNum` as `0`, because agy's JSON encoding may omit
+    zero values. A real session with several tool calls in one turn got exactly one refresh block.
+  - `catalog/plugins/memory.json` description now names agy as a host.
+  - The agy bundle drops `hooks/hooks.json` and `hooks/fx.json`: agy's strict validation reports a
+    Claude-format `hooks/hooks.json` as never loaded.
+- Measured (T1): `agy plugin install <dir>` copies the bundle to
+  `~/.gemini/config/plugins/<manifest name>/`, replaces any existing plugin of that name, and
+  keeps no source record; the installer therefore records path and digest of its own copies in
+  `${XDG_DATA_HOME:-~/.local/share}/mywsq/agy-plugins.json`.
+- Follow-ups:
+  - Decide whether to move sections of `dev-execute-plan` and `dev-write-plan` into `references/`
+    so both fit agy's 24000-byte limit on every loading surface.
+  - `docs/external-plugins.md` still mentions only the fx copy of an external plugin.
