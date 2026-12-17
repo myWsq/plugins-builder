@@ -20,6 +20,11 @@ npm run verify
 - `npm run install:fx` builds and installs all mods from `dist/fx/` and registers the dev and memory hooks.
   For a subset, use `npm run install:fx -- --no-hooks dev git`. The standalone installer is also
   shipped at the marketplace root; it never grants hook trust.
+- `sh install-agy.sh` installs or updates the **published** marketplace in agy. The release ships
+  this [remote installer](docs/agy.md) at its root as well.
+- `npm run install:agy` builds and installs all plugins from `dist/agy/` with `agy plugin install`.
+  For a subset, use `npm run install:agy -- dev git`. The dev and memory plugins run their hooks
+  whenever they are enabled in agy.
 
 Publishing to the sibling `plugins` repository happens only in the release workflow. There is no
 local sync path: to try a change before releasing, install the plugin from `dist/` directly.
@@ -32,19 +37,25 @@ docs/                     Free-form marketplace documentation
 MARKET_README.md           Source for the generated marketplace README
 plugins/<name>/skills/    Canonical skill source
 plugins/<name>/fragments/ Reusable skill Markdown, inserted by include
-plugins/<name>/hooks/     Optional hooks tree, shipped verbatim
+plugins/<name>/hooks/     Optional hooks tree, shipped verbatim; hooks/agy.json registers agy hooks
 plugins/<name>/agents/    Optional agent definitions, shipped verbatim
-src/                      Build and release tooling
+src/                      Build and release tooling, including install-fx.mjs and install-agy.mjs
+install-fx.sh             fx bootstrap, copied to the marketplace root
+install-agy.sh            agy bootstrap, copied to the marketplace root
 test/                     Determinism and safety tests
 dist/                     Generated marketplace tree
 ```
 
-Claude Code bundles live at `dist/plugins/<name>/` and experimental fx mods at
-`dist/fx/<name>/`. The Claude marketplace index remains at `dist/.claude-plugin/marketplace.json`.
-The builder derives local fx skill names from the plugin and skill directories. `BUILD_INFO.json`
-lists these `namespacedMods` so the release gate fingerprints both install trees. External
-bundles stay byte-for-byte upstream; when they have skills, the fx copy adds only `mod.json`.
-See [fx installation and hooks](docs/fx.md). `MARKET_README.md` and `docs/` are copied verbatim
+Claude Code bundles live at `dist/plugins/<name>/`, experimental fx mods at `dist/fx/<name>/`
+and native agy plugins at `dist/agy/<name>/`. The Claude marketplace index remains at
+`dist/.claude-plugin/marketplace.json`. The builder derives local fx skill names from the plugin
+and skill directories, and the agy plugins carry the same skill directories. `BUILD_INFO.json`
+lists these `namespacedMods` so the release gate fingerprints all three install trees. External
+bundles stay byte-for-byte upstream; when they have skills, the fx copy adds only `mod.json` and
+the agy copy only `.antigravity-plugin/plugin.json`. Each agy plugin has that manifest, and the
+dev and memory plugins a root `hooks.json` copied from `hooks/agy.json`, where agy reads plugin
+hooks; the other hosts' `hooks/hooks.json` and `hooks/fx.json` stay out of it.
+See [fx installation and hooks](docs/fx.md) and [agy installation and hooks](docs/agy.md). `MARKET_README.md` and `docs/` are copied verbatim
 to the generated marketplace root. They are not duplicated inside installable plugin bundles.
 
 ## Reusable skill content
