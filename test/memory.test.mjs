@@ -144,3 +144,31 @@ test("redirect only Claude native file writes, not read, shell or similarly name
   assert.equal(check("Write", join(home, "custom/a.md")).hookSpecificOutput.permissionDecision, "deny");
   assert.deepEqual(check("Write", join(home, "custom-other/a.md")), {});
 });
+
+test("agy saves through its own helper line and recalls in agy's shape; unknown agents stay rejected", async (t) => {
+  const { call, start, repo, env } = await fixture(t);
+  // agy runs plugin hooks from the installed plugin directory, with camelCase input.
+  const config = JSON.parse(await readFile(join(hooks, "agy.json"), "utf8"));
+  assert.deepEqual(Object.values(config).map((hook) => Object.keys(hook)), [["SessionStart"]]);
+  const command = Object.values(config)[0].SessionStart[0].command;
+  const plugin = resolve(hooks, "..");
+  const agyStart = (input) => {
+    const output = JSON.parse(execFileSync("/bin/sh", ["-c", command], { cwd: plugin, encoding: "utf8",
+      env: { ...env, PLUGIN_ROOT: plugin }, input: JSON.stringify(input) }));
+    assert.deepEqual(Object.keys(output), ["injectSteps"]);
+    assert.deepEqual(Object.keys(output.injectSteps[0]), ["systemMessage"]);
+    assert.deepEqual(Object.keys(output.injectSteps[0].systemMessage), ["systemMessage"]);
+    return output.injectSteps[0].systemMessage.systemMessage;
+  };
+  const first = agyStart({ hookEventName: "SessionStart", conversationId: "conversation-1", cwd: repo });
+  assert.match(first, /^Memory helper .*: node '.*\/hooks\/memory\.mjs' cli agy conversation-1$/m);
+  assert.match(first, /Use memory-manage for topic details/);
+  assert.doesNotMatch(first, /\$memory-manage|\/memory:manage/);
+  const saved = call({ ...put, description: "Saved on agy" }, "agy");
+  assert.match(call(get).text, /agent: "agy"/);
+  assert.equal(call(get).revision, saved.revision);
+  // Without cwd the first workspace path selects the project.
+  assert.match(agyStart({ hookEventName: "SessionStart", conversationId: "conversation-2", workspacePaths: [repo] }), /Saved on agy/);
+  assert.match(start("claude"), /Saved on agy/);
+  assert.throws(() => call(put, "codex"), /Missing agent or session/);
+});

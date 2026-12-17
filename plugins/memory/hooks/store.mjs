@@ -193,6 +193,6 @@ export async function request(req, cwd, agent, session) {
   if (op === "get") return topic(scopeDir(scope, cwd), id);
   if (!["put", "forget", "refresh"].includes(op)) throw new Error("Unknown memory operation");
   if (scope === "global" && op !== "refresh" && req.confirmed !== true) throw new Error("Global changes require explicit user consent");
-  if (!["claude", "fx"].includes(agent) || !/^[\w.:-]{1,160}$/.test(session || "")) throw new Error("Missing agent or session");
+  if (!["claude", "fx", "agy"].includes(agent) || !/^[\w.:-]{1,160}$/.test(session || "")) throw new Error("Missing agent or session");
   return locked(() => save(scopeDir(scope, cwd, true), req, agent, session));
 }
