@@ -162,8 +162,8 @@ test("agy saves through its own helper line and recalls in agy's shape; unknown 
   };
   const first = agyStart({ hookEventName: "SessionStart", conversationId: "conversation-1", cwd: repo });
   assert.match(first, /^Memory helper .*: node '.*\/hooks\/memory\.mjs' cli agy conversation-1$/m);
-  assert.match(first, /Use memory-manage for topic details/);
-  assert.doesNotMatch(first, /\$memory-manage|\/memory:manage/);
+  assert.match(first, /Use \/memory:manage for topic details/);
+  assert.doesNotMatch(first, /\$memory-manage/);
   const saved = call({ ...put, description: "Saved on agy" }, "agy");
   assert.match(call(get).text, /agent: "agy"/);
   assert.equal(call(get).revision, saved.revision);

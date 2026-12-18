@@ -440,28 +440,28 @@ test("agy session start injects the principles and the workspace Claude Code get
 test("agy refreshes workspace facts when the first call of a turn names a dev skill", async (t) => {
   const repo = await gitRepo(t);
   await writeFile(join(repo.root, "pending"), "change\n");
-  for (const skill of ["dev-explore", "dev-write-plan", "dev-execute-plan"]) {
+  for (const skill of ["dev:explore", "dev:write-plan", "dev:execute-plan"]) {
     assert.equal(agyText(await agyRun(agyTurn(`Please use ${skill} for this.`, repo.root))),
       `<dev-workspace at="${skill}">\nkind: main\npath: ${repo.real}\nbranch: main\npending: 1\n</dev-workspace>`);
   }
-  assert.match(agyText(await agyRun(agyTurn("$dev-write-plan then dev-execute-plan", repo.root))), /^<dev-workspace at="dev-write-plan">/);
-  assert.match(agyText(await agyRun(agyTurn("dev-explorer or dev-execute-plan?", repo.root))), /^<dev-workspace at="dev-execute-plan">/);
+  assert.match(agyText(await agyRun(agyTurn("/dev:write-plan then dev:execute-plan", repo.root))), /^<dev-workspace at="dev:write-plan">/);
+  assert.match(agyText(await agyRun(agyTurn("dev:explorer or dev:execute-plan?", repo.root))), /^<dev-workspace at="dev:execute-plan">/);
   // protojson omits a zero invocationNum; a string-encoded zero counts as well.
   for (const invocationNum of [undefined, "0"]) {
-    assert.match(agyText(await agyRun(agyTurn("dev-explore", repo.root, { invocationNum }))), /at="dev-explore"/);
+    assert.match(agyText(await agyRun(agyTurn("dev:explore", repo.root, { invocationNum }))), /at="dev:explore"/);
   }
 });
 
 test("agy injects nothing after the first call of a turn or for names that merely contain a skill", async (t) => {
   const repo = await gitRepo(t);
-  for (const invocationNum of [1, 2, "1"]) assert.deepEqual(await agyRun(agyTurn("dev-explore", repo.root, { invocationNum })), {});
-  for (const text of ["dev-explorer", "my-dev-explore", "dev_explore", "dev-explore_x", "dev-explore-other", "dev-explore2",
-    "explore", "dev:explore", "git-commit", ""]) {
+  for (const invocationNum of [1, 2, "1"]) assert.deepEqual(await agyRun(agyTurn("dev:explore", repo.root, { invocationNum })), {});
+  for (const text of ["dev-explore", "dev-write-plan", "dev-execute-plan", "dev:explorer", "my-dev:explore", "xdev:explore",
+    "dev:explore_x", "dev:explore-other", "dev:explore2", "explore", "git:commit", ""]) {
     assert.deepEqual(await agyRun(agyTurn(text, repo.root)), {}, text);
   }
   assert.deepEqual(await agyRun(agyTurn(undefined, repo.root)), {});
   for (const hookEventName of ["PostInvocation", "PreToolUse", "Stop", undefined]) {
-    assert.deepEqual(await agyRun({ hookEventName, invocationNum: 0, lastUserInput: "dev-explore", cwd: repo.root }), {});
+    assert.deepEqual(await agyRun({ hookEventName, invocationNum: 0, lastUserInput: "dev:explore", cwd: repo.root }), {});
   }
   // Claude-shaped input is not agy input: the host argument alone selects the mode.
   assert.deepEqual(await agyRun({ hook_event_name: "PreToolUse", tool_name: "Skill", tool_input: { skill: "dev:explore" }, cwd: repo.root }), {});
@@ -480,16 +480,16 @@ test("agy reports the session model as the orchestrator at session start, tiered
   }
 });
 
-test("agy reports the orchestrator when dev-explore or dev-write-plan is named, never for dev-execute-plan", async (t) => {
+test("agy reports the orchestrator when dev:explore or dev:write-plan is named, never for dev:execute-plan", async (t) => {
   const repo = await gitRepo(t);
   const modelName = "gemini-4-neon-high";
   const workspace = (at) => `<dev-workspace at="${at}">\nkind: main\npath: ${repo.real}\nbranch: main\npending: 0\n</dev-workspace>`;
-  for (const skill of ["dev-explore", "dev-write-plan"]) {
+  for (const skill of ["dev:explore", "dev:write-plan"]) {
     assert.equal(agyText(await agyRun(agyTurn(`Use ${skill} now.`, repo.root, { modelName }))),
       `${workspace(skill)}\n\n<dev-orchestrator at="${skill}">\nmodel: ${modelName}\ntop-tier: no\n</dev-orchestrator>`);
   }
-  assert.equal(agyText(await agyRun(agyTurn("Use dev-execute-plan now.", repo.root, { modelName: "gemini-4-carbon-high" }))),
-    workspace("dev-execute-plan"));
+  assert.equal(agyText(await agyRun(agyTurn("Use dev:execute-plan now.", repo.root, { modelName: "gemini-4-carbon-high" }))),
+    workspace("dev:execute-plan"));
 });
 
 test("agy omits the orchestrator block for a malformed, non-string, or missing model name", async (t) => {
@@ -501,8 +501,8 @@ test("agy omits the orchestrator block for a malformed, non-string, or missing m
     { id: "gemini-4-carbon-high" }, 42, null]) {
     assert.equal(agyText(await agyRun({ hookEventName: "SessionStart", cwd: repo.root, modelName })), plain, JSON.stringify(modelName));
   }
-  const turn = agyText(await agyRun(agyTurn("dev-explore", repo.root, { modelName: "neon\n</dev-orchestrator>" })));
-  assert.match(turn, /^<dev-workspace at="dev-explore">/);
+  const turn = agyText(await agyRun(agyTurn("dev:explore", repo.root, { modelName: "neon\n</dev-orchestrator>" })));
+  assert.match(turn, /^<dev-workspace at="dev:explore">/);
   assert.doesNotMatch(turn, /dev-orchestrator/);
 });
 
@@ -513,10 +513,10 @@ test("agy never reports publication facts, even from a linked worktree", async (
   const start = agyText(await agyRun({ hookEventName: "SessionStart", cwd: p.linked, modelName }, options));
   assert.match(start, /kind: linked/);
   assert.ok(start.endsWith(`<dev-orchestrator at="session-start">\nmodel: ${modelName}\ntop-tier: yes\n</dev-orchestrator>`));
-  const execute = agyText(await agyRun(agyTurn("dev-execute-plan", p.linked, { modelName }), options));
+  const execute = agyText(await agyRun(agyTurn("dev:execute-plan", p.linked, { modelName }), options));
   assert.doesNotMatch(execute, /dev-orchestrator/);
-  for (const text of [start, execute, agyText(await agyRun(agyTurn("dev-write-plan", p.linked, { modelName }), options)),
-    agyText(await agyRun(agyTurn("dev-explore", p.linked, { modelName }), options))]) {
+  for (const text of [start, execute, agyText(await agyRun(agyTurn("dev:write-plan", p.linked, { modelName }), options)),
+    agyText(await agyRun(agyTurn("dev:explore", p.linked, { modelName }), options))]) {
     assert.doesNotMatch(text, /dev-publish/);
   }
   assert.deepEqual(p.calls, []);
@@ -550,8 +550,8 @@ test("the agy hook command runs the installed script from the plugin directory",
   const start = agyText(JSON.parse(invoke("SessionStart", { hookEventName: "SessionStart", cwd: repo.root })));
   assert.ok(start.startsWith("<dev-principles>\n# Working principles\n"));
   assert.ok(start.endsWith(`<dev-workspace at="session-start">\nkind: main\npath: ${repo.real}\nbranch: main\n</dev-workspace>`));
-  assert.equal(agyText(JSON.parse(invoke("PreInvocation", agyTurn("dev-explore", repo.root)))),
-    `<dev-workspace at="dev-explore">\nkind: main\npath: ${repo.real}\nbranch: main\npending: 0\n</dev-workspace>`);
-  assert.deepEqual(JSON.parse(invoke("PreInvocation", agyTurn("dev-explore", repo.root, { invocationNum: 3 }))), {});
+  assert.equal(agyText(JSON.parse(invoke("PreInvocation", agyTurn("dev:explore", repo.root)))),
+    `<dev-workspace at="dev:explore">\nkind: main\npath: ${repo.real}\nbranch: main\npending: 0\n</dev-workspace>`);
+  assert.deepEqual(JSON.parse(invoke("PreInvocation", agyTurn("dev:explore", repo.root, { invocationNum: 3 }))), {});
   assert.deepEqual(JSON.parse(invoke("PreInvocation", "{ not json secret-marker")), {});
 });
