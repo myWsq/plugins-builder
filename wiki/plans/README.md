@@ -21,4 +21,4 @@ Plans are named `YYYYMMDD-short-slug`. The numbered entries (003–009) predate 
 | [20261212-shared-memory](20261212-shared-memory.md) | DONE | self | none |
 | [20261217-agy-support](20261217-agy-support.md) | DONE | subagent (opus) | none |
 | [20261218-agy-swarm-tiers](20261218-agy-swarm-tiers.md) | DONE | subagent (opus) | none |
-| [20261218-agy-bare-skill-names](20261218-agy-bare-skill-names.md) | TODO | subagent (opus) | none |
+| [20261218-agy-bare-skill-names](20261218-agy-bare-skill-names.md) | DONE | subagent (opus) | none |
