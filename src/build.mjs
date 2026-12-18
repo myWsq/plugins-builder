@@ -364,8 +364,8 @@ export async function build({
         const agyRoot = join(temporaryRoot, "agy", plugin.name);
         await renderSkillTree(join(sourceRoot, "skills"), join(bundleRoot, "skills"), skillFragments);
         await writeFxSkills(join(bundleRoot, "skills"), join(fxRoot, "skills"), plugin.name, skillNames);
-        // agy uses the same namespaced skill names and rewritten references as fx.
-        await cp(join(fxRoot, "skills"), join(agyRoot, "skills"), { recursive: true });
+        // agy namespaces plugin skills itself, so it gets the Claude Code skills unchanged.
+        await cp(join(bundleRoot, "skills"), join(agyRoot, "skills"), { recursive: true });
         const sourceHooks = join(sourceRoot, "hooks");
         const agyFilter = (source) => !(dirname(source) === sourceHooks && FOREIGN_HOOK_FILES.has(basename(source)));
         for (const root of [bundleRoot, fxRoot, agyRoot]) {
