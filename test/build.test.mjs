@@ -277,12 +277,12 @@ test("fx namespaces local skills and their references without changing Claude na
       assert.doesNotMatch(md, /<!-- include |\bdev:(explore|write-plan|execute-plan)\b|\barch:web\b|\bgit:pr\b/);
       assert.match(await readFile(join(claude, skill, "SKILL.md"), "utf8"), new RegExp(`^name: ${skill}$`, "m"));
     }
-    // agy gets the same namespaced directories and rewritten Markdown as fx.
-    assert.deepEqual(await snapshotTree(join(outDir, "agy", name, "skills")), await snapshotTree(fx));
+    // agy namespaces plugin skills itself, so it gets the Claude Code skills unchanged.
+    assert.deepEqual(await snapshotTree(join(outDir, "agy", name, "skills")), await snapshotTree(claude));
   }
-  assert.equal(await readFile(join(outDir, "agy/dev/skills/dev-explore/sample.md"), "utf8"),
-    "Use $git-pr and `arch-web`. Keep dev:unknown and dev:explore-extra.\n");
-  assert.match(await readFile(join(outDir, "agy/dev/skills/dev-explore/SKILL.md"), "utf8"), /^name: dev-explore$/m);
+  assert.equal(await readFile(join(outDir, "agy/dev/skills/explore/sample.md"), "utf8"),
+    "Use /git:pr and `arch:web`. Keep dev:unknown and dev:explore-extra.\n");
+  assert.match(await readFile(join(outDir, "agy/dev/skills/explore/SKILL.md"), "utf8"), /^name: explore$/m);
   for (const tree of ["fx", "plugins"]) {
     assert.deepEqual(await snapshotTree(join(outDir, tree, "memory/hooks")), await snapshotTree(join(projectRoot, "plugins/memory/hooks")));
   }
@@ -592,7 +592,7 @@ test("release gate requires a plugin version bump for payload changes", async (t
   await updateJson(agyManifest, (value) => { value.version = "999.0.0"; });
   await assert.rejects(checkRelease({ currentDir, nextDir }), /agy plugin\.json disagrees/);
   await writeFile(agyManifest, agyOriginal);
-  const agyOnly = join(nextDir, "agy/dev/skills/dev-explore/SKILL.md");
+  const agyOnly = join(nextDir, "agy/dev/skills/explore/SKILL.md");
   const agySkill = await readFile(agyOnly, "utf8");
   await writeFile(agyOnly, `${agySkill}\nAn agy-only change.\n`);
   await assert.rejects(checkRelease({ currentDir, nextDir }), /payload changed without a version bump/);
