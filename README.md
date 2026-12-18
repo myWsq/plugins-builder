@@ -49,8 +49,9 @@ dist/                     Generated marketplace tree
 Claude Code bundles live at `dist/plugins/<name>/`, experimental fx mods at `dist/fx/<name>/`
 and native agy plugins at `dist/agy/<name>/`. The Claude marketplace index remains at
 `dist/.claude-plugin/marketplace.json`. The builder derives local fx skill names from the plugin
-and skill directories, and the agy plugins carry the same skill directories. `BUILD_INFO.json`
-lists these `namespacedMods` so the release gate fingerprints all three install trees. External
+and skill directories, and the agy plugins carry the Claude Code skill directories.
+`BUILD_INFO.json` lists these `namespacedMods` so the release gate fingerprints all three install
+trees. External
 bundles stay byte-for-byte upstream; when they have skills, the fx copy adds only `mod.json` and
 the agy copy only `.antigravity-plugin/plugin.json`. Each agy plugin has that manifest, and the
 dev and memory plugins a root `hooks.json` copied from `hooks/agy.json`, where agy reads plugin
@@ -108,3 +109,5 @@ and is invoked as `/dev:explore`. Use qualified names when referring to skills a
 The fx copy uses `dev-explore` for both the directory and frontmatter `name`, invoked as
 `$dev-explore`. The compiler rewrites qualified references to known local skills in the expanded
 Markdown, including references in supporting files. There are no short-name aliases on fx.
+The agy copy keeps the bare directory and frontmatter `name`, because agy namespaces plugin skills
+itself: `explore` is invoked as `/dev:explore`, and its references are left unrewritten.
