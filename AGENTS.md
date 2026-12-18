@@ -32,7 +32,7 @@ Generated content:
 - `dist/`: disposable local build output; ignored by Git.
 - `dist/docs/`: copied marketplace documentation, emitted once rather than bundled in each plugin.
 - `dist/README.md`: byte-for-byte copy of `MARKET_README.md`.
-- `dist/agy/<name>/`: native agy plugin for every plugin with skills, using the fx skill names.
+- `dist/agy/<name>/`: native agy plugin for every plugin with skills, using the Claude Code skill names.
 - `dist/install-agy.sh` and `dist/install-agy.mjs`: copies of `install-agy.sh` and
   `src/install-agy.mjs`, the agy installer shipped at the release root.
 - `myWsq/plugins@main`: published generated snapshot; the release workflow owns it.
@@ -94,7 +94,7 @@ dist/
     ├── agents/
     ├── hooks.json        from hooks/agy.json
     ├── hooks/            scripts, without hooks.json and fx.json
-    └── skills/<name>-<skill>/
+    └── skills/<skill>/
 ```
 
 The marketplace index points at each bundle through the entry's `source` (`./plugins/<name>`).
