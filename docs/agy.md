@@ -94,9 +94,10 @@ fires, so the skill works from the session-start snapshot or inspects Git itself
 Known limitation: the bodies of `dev:execute-plan` and `dev:write-plan` exceed agy's 24000-byte
 skill body limit. `agy plugin validate` warns that only the first 24000 bytes are loaded, so
 `agy plugin validate --strict` fails for the dev plugin only; it passes without `--strict`, and
-the other plugins pass with it. In agy 1.5.32 CLI sessions the agent reads `SKILL.md` as a file
-and received the full text. A surface that loads only the first 24000 bytes of a skill body would
-miss the end of those two skills.
+the other plugins pass with it. In agy 1.6.0 a slash command loads the first 24000 bytes and ends
+the text with a `<truncated … bytes>` marker. The start contract at the top of each dev skill
+tells the agent to read `SKILL.md` as a file in full when it sees that marker, so the skills
+depend on the agent following that instruction.
 
 ## Update or remove
 
