@@ -455,7 +455,7 @@ test("agy refreshes workspace facts when the first call of a turn names a dev sk
 test("agy injects nothing after the first call of a turn or for names that merely contain a skill", async (t) => {
   const repo = await gitRepo(t);
   for (const invocationNum of [1, 2, "1"]) assert.deepEqual(await agyRun(agyTurn("dev:explore", repo.root, { invocationNum })), {});
-  for (const text of ["dev-explore", "dev-write-plan", "dev-execute-plan", "dev:explorer", "my-dev:explore", "xdev:explore",
+  for (const text of ["dev-explore", "dev-write-plan", "dev-execute-plan", "dev:explorer", "my-dev:explore", "xdev:explore", "x:dev:explore",
     "dev:explore_x", "dev:explore-other", "dev:explore2", "explore", "git:commit", ""]) {
     assert.deepEqual(await agyRun(agyTurn(text, repo.root)), {}, text);
   }

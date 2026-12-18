@@ -25,7 +25,7 @@ const execFileAsync = promisify(execFile);
 
 // A dev skill named as a whole word in agy's `plugin:skill` form: not part of a longer name such as
 // `dev:explorer` or `my-dev:explore`. A leading `/` is allowed, as in the slash command `/dev:explore`.
-const AGY_SKILL = /(?<![A-Za-z0-9_-])dev:(?:explore|write-plan|execute-plan)(?![A-Za-z0-9_-])/;
+const AGY_SKILL = /(?<![A-Za-z0-9_:-])dev:(?:explore|write-plan|execute-plan)(?![A-Za-z0-9_-])/;
 
 function inject(event, text) {
   return { hookSpecificOutput: { hookEventName: event, additionalContext: text } };
