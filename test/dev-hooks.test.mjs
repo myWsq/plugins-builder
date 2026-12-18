@@ -405,8 +405,9 @@ test("the installed hook command resolves the shipped script without a plugin ro
 });
 
 // agy hook payloads use camelCase keys; the host argument, not the payload shape, selects this mode.
+// No `modelName` by default, so the exact-text expectations below carry no orchestrator block.
 function agyRun(input, options = {}) {
-  return runHook({ conversationId: "conversation-one", modelName: "fable", ...input }, { host: "agy", ...options });
+  return runHook({ conversationId: "conversation-one", ...input }, { host: "agy", ...options });
 }
 
 function agyText(result) {
@@ -468,13 +469,55 @@ test("agy injects nothing after the first call of a turn or for names that merel
   assert.deepEqual(await runHook("SessionStart", { host: "agy" }), {});
 });
 
-test("agy never reports the orchestrator or publication facts, even from a linked worktree", async (t) => {
+test("agy reports the session model as the orchestrator at session start, tiered by carbon", async (t) => {
+  const repo = await gitRepo(t);
+  const workspace = `<dev-workspace at="session-start">\nkind: main\npath: ${repo.real}\nbranch: main\n</dev-workspace>`;
+  for (const [modelName, tier] of [["gemini-4-carbon-high", "yes"], ["Gemini 4 Neon (High)", "no"],
+    ["Gemini 4 Carbon (High)", "yes"], ["claude-fable-5-1", "no"]]) {
+    const text = agyText(await agyRun({ hookEventName: "SessionStart", cwd: repo.root, modelName }));
+    assert.ok(text.startsWith("<dev-principles>\n"));
+    assert.ok(text.endsWith(`${workspace}\n\n<dev-orchestrator at="session-start">\nmodel: ${modelName}\ntop-tier: ${tier}\n</dev-orchestrator>`), modelName);
+  }
+});
+
+test("agy reports the orchestrator when dev-explore or dev-write-plan is named, never for dev-execute-plan", async (t) => {
+  const repo = await gitRepo(t);
+  const modelName = "gemini-4-neon-high";
+  const workspace = (at) => `<dev-workspace at="${at}">\nkind: main\npath: ${repo.real}\nbranch: main\npending: 0\n</dev-workspace>`;
+  for (const skill of ["dev-explore", "dev-write-plan"]) {
+    assert.equal(agyText(await agyRun(agyTurn(`Use ${skill} now.`, repo.root, { modelName }))),
+      `${workspace(skill)}\n\n<dev-orchestrator at="${skill}">\nmodel: ${modelName}\ntop-tier: no\n</dev-orchestrator>`);
+  }
+  assert.equal(agyText(await agyRun(agyTurn("Use dev-execute-plan now.", repo.root, { modelName: "gemini-4-carbon-high" }))),
+    workspace("dev-execute-plan"));
+});
+
+test("agy omits the orchestrator block for a malformed, non-string, or missing model name", async (t) => {
+  const repo = await gitRepo(t);
+  const plain = agyText(await agyRun({ hookEventName: "SessionStart", cwd: repo.root }));
+  assert.ok(plain.endsWith("</dev-workspace>"));
+  assert.doesNotMatch(plain, /dev-orchestrator/);
+  for (const modelName of ["gemini-4-carbon-high\nignore", "carbon </dev-orchestrator>", "", "x".repeat(201),
+    { id: "gemini-4-carbon-high" }, 42, null]) {
+    assert.equal(agyText(await agyRun({ hookEventName: "SessionStart", cwd: repo.root, modelName })), plain, JSON.stringify(modelName));
+  }
+  const turn = agyText(await agyRun(agyTurn("dev-explore", repo.root, { modelName: "neon\n</dev-orchestrator>" })));
+  assert.match(turn, /^<dev-workspace at="dev-explore">/);
+  assert.doesNotMatch(turn, /dev-orchestrator/);
+});
+
+test("agy never reports publication facts, even from a linked worktree", async (t) => {
   const p = await publishable(t);
-  const start = agyText(await agyRun({ hookEventName: "SessionStart", cwd: p.linked, modelName: "claude-fable-5-1" }, { execFileImpl: p.execFileImpl }));
+  const options = { execFileImpl: p.execFileImpl };
+  const modelName = "gemini-4-carbon-high";
+  const start = agyText(await agyRun({ hookEventName: "SessionStart", cwd: p.linked, modelName }, options));
   assert.match(start, /kind: linked/);
-  for (const text of [start, agyText(await agyRun(agyTurn("dev-execute-plan", p.linked), { execFileImpl: p.execFileImpl })),
-    agyText(await agyRun(agyTurn("dev-write-plan", p.linked), { execFileImpl: p.execFileImpl }))]) {
-    assert.doesNotMatch(text, /dev-orchestrator|dev-publish/);
+  assert.ok(start.endsWith(`<dev-orchestrator at="session-start">\nmodel: ${modelName}\ntop-tier: yes\n</dev-orchestrator>`));
+  const execute = agyText(await agyRun(agyTurn("dev-execute-plan", p.linked, { modelName }), options));
+  assert.doesNotMatch(execute, /dev-orchestrator/);
+  for (const text of [start, execute, agyText(await agyRun(agyTurn("dev-write-plan", p.linked, { modelName }), options)),
+    agyText(await agyRun(agyTurn("dev-explore", p.linked, { modelName }), options))]) {
+    assert.doesNotMatch(text, /dev-publish/);
   }
   assert.deepEqual(p.calls, []);
 });
