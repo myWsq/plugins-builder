@@ -345,3 +345,11 @@ prompt with `-p="…"`.
   part of this plan.
 - After the release, agy users rerun the install command; skill names change from
   `dev-explore` to `/dev:explore`, with no alias for the old names.
+
+## Outcome
+
+- Status: APPROVE — 2026-12-18
+- Mode: subagent(opus), one work package, no revision round
+- Commits: `54a8ae5..d6eb8ed`
+- Deviations: T6 — the start-contract sentence now opens "On fx, open …" instead of "On fx and agy, open …", because the shared clause "not a Claude slash command" would contradict agy's slash invocation; the agy slash commands are written `/dev:<skill>` so the fx rewrite leaves them alone. Accepted: the fx copy reads correctly.
+- Follow-ups: in agy 1.6.0 a slash invocation loads the skill body truncated at the 24000-byte limit (`/dev:write-plan` lost 9012 bytes, `/dev:execute-plan` 12956), so the "Known limitation" paragraph in `docs/agy.md`, which says CLI sessions received the full text, understates it; shortening those two skill bodies or telling the agent to read `SKILL.md` as a file is separate work. The hook pattern also matches after a leading `:` (`x:dev:explore`); harmless, left as is. The measured `lastUserInput` behaviour: each of `/dev:explore`, `/dev:write-plan`, `/dev:execute-plan` produced its own `at` value in a real session.
