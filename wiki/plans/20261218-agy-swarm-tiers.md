@@ -484,3 +484,11 @@ commit in the directory its brief names, and what form `modelName` takes.
 - Publishing needs a builder release after merge: `npm version minor` on `main`, then
   `git push origin main --follow-tags`. That is the owner's step.
 - agy users pick the change up by rerunning the agy installer.
+
+## Outcome
+
+- Status: APPROVE — 2026-12-18
+- Mode: subagent(opus), one work package, no revision round
+- Commits: `0b156cb..7ee3676`
+- Deviations: none. Under Your call the executor named the reference `swarm-dispatch.md`, removed the `agyRun` helper's default `modelName` instead of editing the existing exact-text expectations, and defined a worker that has posted its final message and is `waiting` or `stopped` as exited.
+- Follow-ups: the two agy acceptance runs (menu, dispatch) were not run — after `npm run install:agy -- dev` installed dev 0.36.0, agy reported "authentication required" and needs an interactive sign-in. Still unmeasured as a result: the form of `modelName` in the hook input, whether a worker sharing the working copy commits in the directory its brief names, and waking the orchestrator in an interactive session. The swarm reference does not say what happens to workers already added when a later `add` of the same concurrent dispatch is refused.
