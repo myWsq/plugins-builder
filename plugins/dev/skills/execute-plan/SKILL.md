@@ -50,6 +50,8 @@ Selection rules:
 
 If a recorded or default delegation preference cannot be supported by the host, use self-execution and say so in the final report: the same host permission envelope is retained and no new consent boundary is crossed. A tier alias the host does not support is dispatched to the generic subagent without the override, on the host's default model, and the report says so. Never dispatch any other agent type for implementation, never infer host support from a Claude-specific example, and never run model discovery or launch probe agents from this skill.
 
+On agy, subagent delegation dispatches a worker through agy's `swarm` tool on the agy tier the answer names, following `references/swarm-dispatch.md`; the start contract defines the agy tiers. That `swarm` worker is the one executor type permitted on agy, and "Never dispatch any other agent type for implementation" holds for every other agent type. The tier-alias fallback above — the generic subagent without the override — does not apply on agy: a refused model, an exhausted quota, or a missing `swarm` tool takes the reference's failure path instead.
+
 The **execution-mode question** — asked here under selection rule 4, and by upstream departure checks that read this section — offers exactly these options, listed here by tier:
 
 1. **Subagent (sonnet)** — the host's generic subagent with `model: sonnet`, for mechanical, well-specified implementation.
