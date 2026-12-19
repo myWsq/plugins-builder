@@ -22,3 +22,4 @@ Plans are named `YYYYMMDD-short-slug`. The numbered entries (003–009) predate 
 | [20261217-agy-support](20261217-agy-support.md) | DONE | subagent (opus) | none |
 | [20261218-agy-swarm-tiers](20261218-agy-swarm-tiers.md) | DONE | subagent (opus) | none |
 | [20261218-agy-bare-skill-names](20261218-agy-bare-skill-names.md) | DONE | subagent (opus) | none |
+| [20261219-agy-helium-tier](20261219-agy-helium-tier.md) | TODO | subagent (sonnet) | none |
