@@ -473,7 +473,8 @@ test("agy reports the session model as the orchestrator at session start, tiered
   const repo = await gitRepo(t);
   const workspace = `<dev-workspace at="session-start">\nkind: main\npath: ${repo.real}\nbranch: main\n</dev-workspace>`;
   for (const [modelName, tier] of [["gemini-4-carbon-high", "yes"], ["Gemini 4 Neon (High)", "no"],
-    ["Gemini 4 Carbon (High)", "yes"], ["claude-fable-5-1", "no"]]) {
+    ["Gemini 4 Carbon (High)", "yes"], ["claude-fable-5-1", "no"],
+    ["gemini-helium-high", "no"], ["Gemini Helium (High)", "no"]]) {
     const text = agyText(await agyRun({ hookEventName: "SessionStart", cwd: repo.root, modelName }));
     assert.ok(text.startsWith("<dev-principles>\n"));
     assert.ok(text.endsWith(`${workspace}\n\n<dev-orchestrator at="session-start">\nmodel: ${modelName}\ntop-tier: ${tier}\n</dev-orchestrator>`), modelName);
