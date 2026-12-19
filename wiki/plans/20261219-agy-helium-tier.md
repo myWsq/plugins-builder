@@ -246,3 +246,12 @@ Headless agy: `agy` is a shell alias; in print mode pass the prompt as `-p='…'
   this plan.
 - The local agy installation keeps dev 0.37.0 until `npm run install:agy -- dev` is run from
   `main`; the acceptance runs install the branch's build.
+
+## Outcome
+
+- Status: APPROVE — 2026-12-19
+- Mode: subagent(sonnet), one work package, no revision round
+- Commits: `5812f90..aa9590f`
+- Deviations: none. Under Your call the executor left the `docs/agy.md` paragraph unwrapped (the new text is shorter) and appended the two test pairs at the end of the array.
+- Acceptance: on agy 1.6.1 with dev 0.38.0 installed from this branch, in a scratch repository on a Neon (High) session. The departure check of `/dev:explore` offered Subagent (helium), Subagent (neon), Subagent (carbon) and Self. A one-task plan recorded as `subagent(helium)` was dispatched with `swarm{action:"add"}`, and `swarm{action:"status"}` showed the worker on `gemini-helium-high` (`Gemini Helium (High)`). The worker did not finish: the headless `-p` process exited when the orchestrator ended its turn after the `add`, and the worker was cancelled with it (`stopped`, no final post, no commit). The same run completed on agy 1.6.0 the day before, so the end-to-end path under Helium is confirmed only up to the pinned dispatch.
+- Follow-ups: a headless (`-p`) `dev:execute-plan` run on agy 1.6.1 loses its swarm workers when the turn ends after `add` — check whether interactive sessions are affected and whether the swarm reference needs a headless path. Publishing needs a builder release from `main`.
