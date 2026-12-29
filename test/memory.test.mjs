@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawnSync } from "node:child_process";
-import { cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
@@ -69,6 +69,33 @@ test("Claude to fx and back: only the latest index loads; forget preserves local
   assert.equal(git(root, "rev-list", "--count", "HEAD"), "3");
   assert.equal(git(root, "remote"), "");
   assert.equal(git(repo, "status", "--porcelain"), "");
+});
+
+test("one project identity from any directory of the repository, including on Git before 2.31", async (t) => {
+  const { call, git, repo, home, env } = await fixture(t);
+  const sub = join(repo, "packages/app");
+  await mkdir(sub, { recursive: true });
+  const link = join(home, "link");
+  await symlink(sub, link);
+  const linked = join(home, "linked");
+  git(repo, "worktree", "add", "-q", "--detach", linked);
+  call(put);
+  // Old Git echoes an option it does not know as a line of output and still succeeds.
+  const real = execFileSync("/bin/sh", ["-c", "command -v git"], { env, encoding: "utf8" }).trim();
+  const bin = join(home, "bin");
+  await mkdir(bin);
+  await writeFile(join(bin, "git"), `#!/bin/sh
+for arg do
+  shift
+  case $arg in --path-format=*) echo "$arg" ;; *) set -- "$@" "$arg" ;; esac
+done
+exec '${real}' "$@"
+`);
+  await chmod(join(bin, "git"), 0o755);
+  for (const path of [env.PATH, `${bin}:${env.PATH}`]) {
+    env.PATH = path;
+    for (const cwd of [repo, sub, link, linked]) assert.match(call(get, "claude", cwd)?.text ?? "", /Detailed rationale/, cwd);
+  }
 });
 
 test("global consent is required; topic paths stay in scope and human edits are not clobbered", async (t) => {
