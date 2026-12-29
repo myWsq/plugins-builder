@@ -102,8 +102,10 @@ test("fx hook commands resolve the installed mod, not the current directory", as
   await cp(new URL("../plugins/dev/hooks/", import.meta.url), installed, { recursive: true });
   const { hooks } = JSON.parse(await readFile(join(installed, "fx.json")));
   assert.equal(hooks.PreToolUse[0].matcher, "toolbox");
-  const invoke = (event, fields) => execFileSync("/bin/sh", ["-c", hooks[event][0].hooks[0].command], {
-    cwd: root, env: { PATH: process.env.PATH, FX_HOME: home }, encoding: "utf8",
+  const shell = (event, options) => execFileSync("/bin/sh", ["-c", hooks[event][0].hooks[0].command], {
+    cwd: root, env: { PATH: process.env.PATH, FX_HOME: home }, encoding: "utf8", ...options
+  });
+  const invoke = (event, fields) => shell(event, {
     input: JSON.stringify({ fx_surface: "interactive", hook_event_name: event, cwd: root, ...fields })
   });
   for (const [event, fields] of [
@@ -114,7 +116,8 @@ test("fx hook commands resolve the installed mod, not the current directory", as
     assert.match(context(JSON.parse(invoke(event, fields)), event), /<dev-workspace/);
   }
   await rm(installed, { recursive: true });
-  assert.equal(invoke("SessionStart", {}), "");
+  // Without the mod the command exits before reading stdin, so piping input here races into EPIPE.
+  assert.equal(shell("SessionStart", { stdio: ["ignore", "pipe", "pipe"] }), "");
 });
 
 test("fx refreshes workspace facts for explicit and toolbox skill opens only", async (t) => {
